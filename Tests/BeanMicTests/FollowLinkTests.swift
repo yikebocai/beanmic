@@ -409,7 +409,14 @@ private final class SampleSink: FollowAudioOutput {
     for _ in 0..<60 where host.connected { try await Task.sleep(for: .milliseconds(50)) }
     try #require(!host.connected)
     let time = ProcessInfo.processInfo.systemUptime
+    var posts = 0
+    h.toggle = { posts += 1; return true }
+    h.mic = { false }
     host.checkHostHandoff(networkAvailable: false, at: time)
+    #expect(host.handoffPending)
+    h.request()
+    h.tick()
+    #expect(!h.busy && posts == 0)
     host.checkHostHandoff(networkAvailable: false, at: time + 7)
     #expect(changes == [false])
     #expect(!h.sourceOpen && host.target == .idle && host.preserveRecording)

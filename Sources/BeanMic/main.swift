@@ -113,7 +113,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
                 statusTitle = "音频流中断，正在自动恢复…"
             case (_, .streaming):
                 if let follow = controller.follow {
-                    if let turns = follow.turns, !follow.direct, follow.connected && !turns.compatible {
+                    if follow.handoffPending { statusTitle = follow.status }
+                    else if let turns = follow.turns, !follow.direct, follow.connected && !turns.compatible {
                         statusTitle = "录音豆录音中 · " + turns.peerStatus
                     } else {
                         statusTitle = follow.target == .idle ? "录音豆收音中 · 等待下一次听写" : follow.status

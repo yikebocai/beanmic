@@ -47,6 +47,8 @@ enum ReceiverMode: UInt8 { case networkOnly, smart, direct }
 /// Losing the laptop alone must never disable a functioning desktop microphone.
 struct HostHandoff {
     private(set) var released = false
+    var pending: Bool { offlineSince != nil && !released }
+    var needsObservation: Bool { released || lostSmartPeer != nil }
     private var peer: ReceiverMode?
     private var lostSmartPeer: TimeInterval?
     private var offlineSince: TimeInterval?
@@ -83,12 +85,14 @@ struct HostHandoff {
             lostSmartPeer = nil
             return true
         }
-        guard !connected, !networkAvailable, let lostSmartPeer else {
+        guard let lostSmartPeer else { return nil }
+        if connected || networkAvailable {
             offlineSince = nil
+            if connected || now - lostSmartPeer > 10 { self.lostSmartPeer = nil }
             return nil
         }
         if offlineSince == nil {
-            guard now - lostSmartPeer <= 10 else { return nil }
+            guard now - lostSmartPeer <= 10 else { self.lostSmartPeer = nil; return nil }
             offlineSince = now
         }
         guard let offlineSince, now - offlineSince >= 6, !busy else { return nil }

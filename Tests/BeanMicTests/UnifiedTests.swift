@@ -234,3 +234,23 @@ private func ready(_ click: UInt32, _ focused: Bool = true, mic: Bool = false) -
         #expect(step(.flagsChanged,kVK_Command,[]) == .pass)
     }
 }
+
+@Test @MainActor func pendingBluetoothReleaseAllowsOnlyFinishingTheCurrentTurn() {
+    var mic = false, time = 0.0, posts = 0
+    let host = DictationCoordinator(role: .host, preset: .nine, local: { ready(0) },
+        mic: { mic }, toggle: { posts += 1; mic.toggle(); return true })
+    host.clock = { time }
+    host.sourceOpen = true
+    host.request()
+    host.tick()
+    #expect(mic && host.busy && posts == 1)
+    host.deferStart = { true }
+    time = 2
+    host.request()
+    host.tick()
+    #expect(!mic && !host.busy && posts == 2)
+    time = 3
+    host.request()
+    host.tick()
+    #expect(!mic && !host.busy && posts == 2)
+}

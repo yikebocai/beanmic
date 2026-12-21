@@ -27,6 +27,7 @@ final class DictationCoordinator {
     }
     var remoteActive: Bool { owner != nil && owner != here && phase == .active }
     var sourceOpen = false
+    var deferStart: () -> Bool = { false }
     private var peerPreset: UInt8?
     private var peer: (Presence,TimeInterval)?
     private var online = false
@@ -139,6 +140,7 @@ final class DictationCoordinator {
             else { log("忽略重复请求 · " + source) }
             return
         }
+        guard !deferStart() else { log("等待主机让出蓝牙，暂不启动新听写"); return }
         guard direct || !online || compatible else { log("双机接管未就绪，禁止触发"); return }
         pending = (clock(),source)
         log("收到请求 · " + source)
@@ -229,7 +231,7 @@ final class DictationCoordinator {
             }
         }
         pending = nil
-        guard sourceOpen, age < 1.5 else { return }
+        guard sourceOpen, !deferStart(), age < 1.5 else { return }
         let choice = direct ? (Optional(here),"智能独立") : Presence.choose(local(),remotePresence,last:last)
         guard let selected = choice.0 else { log(choice.1); return }
         epoch &+= 1

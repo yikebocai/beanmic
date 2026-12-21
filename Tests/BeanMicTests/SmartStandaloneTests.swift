@@ -121,3 +121,43 @@ import Testing
     #expect(choose([new], new) == new)
     #expect(prompts == 5)
 }
+
+@Test func vpnAndContinuityLinksDoNotMaskWiFiLoss() {
+    let base = "State:/Network/Interface/"
+    var snapshot: [String: [String: Any]] = [:]
+    #expect(HostLAN.available(in: snapshot) == nil)
+    for device in ["lo0", "utun6", "awdl0", "llw0"] {
+        snapshot[base + device + "/Link"] = ["Active": true]
+        snapshot[base + device + "/IPv6"] = ["Addresses": ["fe80::1"]]
+    }
+    snapshot[base + "utun6/IPv4"] = ["Addresses": ["192.0.2.1"]]
+    snapshot[base + "en0/Link"] = ["Active": false]
+    snapshot[base + "en1/Link"] = ["Active": true]
+    snapshot[base + "en1/IPv4"] = ["Addresses": ["192.0.2.2"]]
+    #expect(HostLAN.available(in: snapshot) == true)
+    snapshot[base + "en1/Link"] = ["Active": false] // stale IP after power off
+    let available = HostLAN.available(in: snapshot) ?? true
+    #expect(!available)
+    var host = HostHandoff()
+    host.report(.smart)
+    host.disconnect(now: 0)
+    #expect(host.update(connected: false, networkAvailable: available, busy: false, now: 0) == nil)
+    #expect(host.pending)
+    #expect(host.update(connected: false, networkAvailable: available, busy: false, now: 6) == false)
+    #expect(host.released && !host.pending)
+    snapshot[base + "en0/Link"] = ["Active": true]
+    #expect(HostLAN.available(in: snapshot) == false)
+    snapshot[base + "en0/IPv6"] = ["Addresses": ["2001:db8::2"]]
+    #expect(HostLAN.available(in: snapshot) == true)
+}
+
+@Test func hostIgnoresUnrelatedNetworkLossAfterReceiverLeaves() {
+    var host = HostHandoff()
+    host.report(.smart)
+    host.disconnect(now: 1)
+    #expect(host.needsObservation)
+    #expect(host.update(connected: false, networkAvailable: true, busy: false, now: 12) == nil)
+    #expect(!host.needsObservation)
+    #expect(host.update(connected: false, networkAvailable: false, busy: false, now: 16) == nil)
+    #expect(!host.pending)
+}

@@ -1,7 +1,6 @@
 // SPDX-License-Identifier: Apache-2.0
 
 import AppKit
-import Network
 import Carbon
 import AVFoundation
 import OpenBeanKit
@@ -44,7 +43,8 @@ final class FollowSession {
     var bluetoothBusy: () -> Bool = { false }
     private var handoff = SmartStandalone()
     private var hostHandoff = HostHandoff()
-    private var pathMonitor: NWPathMonitor?
+    private lazy var hostLAN = HostLAN()
+    var handoffPending: Bool { !connected && hostHandoff.pending }
     var canYieldBluetooth: () -> Bool = { true }
     var hostReleased: Bool { hostHandoff.released }
     private var turnTimer: DispatchSourceTimer?
@@ -66,6 +66,7 @@ final class FollowSession {
 
     var status: String {
         if hostReleased { return connected ? "等待接收端结束录音并交还" : "本机离线 · 等待网络恢复" }
+        if handoffPending { return "主机局域网已断开 · 等待让出录音豆" }
         if receiving { return "正在接收 · BlackHole 2ch" }
         switch target {
         case .remote: return "正在转发到接收端"
@@ -114,6 +115,7 @@ final class FollowSession {
                 self?.presence() ?? Presence(idle: .max, click: .max, focus: false, ready: false, listening: false)
             })
             turns = coordinator
+            coordinator.deferStart = { [weak self] in self?.handoffPending == true }
             coordinator.route = { [weak self] in self?.assign($0) ?? false }
             coordinator.send = { [weak self] in self?.network.send(.turn($0)) }
             coordinator.changed = { [weak self] in self?.onChange?() }
@@ -151,11 +153,6 @@ final class FollowSession {
     }
 
     func start() {
-        if config.role == .host && turns != nil {
-            let monitor = NWPathMonitor()
-            monitor.start(queue: .main)
-            pathMonitor = monitor
-        }
         network.activity = { [weak self] in self?.activity ?? .max }
         if let turns {
             let poll = DispatchSource.makeTimerSource(queue: .main)
@@ -180,6 +177,7 @@ final class FollowSession {
             if self.target == .remote { self.preserveRecording = true }
             if self.config.role == .host { self.hostHandoff.disconnect(now: self.now) }
             self.turns?.disconnect()
+            if self.config.role == .host { self.checkHandoff() }
             self.manualReceiverActive = false
             self.handoff.observe(connected: false, now: self.now)
             self.routeRevision += 1
@@ -225,8 +223,14 @@ final class FollowSession {
 
     private func checkHandoff() {
         guard !sleeping else { return }
-        if let monitor = pathMonitor {
-            checkHostHandoff(networkAvailable: monitor.currentPath.status == .satisfied, at: now)
+        if config.role == .host, turns != nil {
+            // A live authenticated connection always takes precedence. Only poll
+            // system interfaces around a potential handoff, never on audio frames.
+            guard hostHandoff.needsObservation else { return }
+            if connected { checkHostHandoff(networkAvailable: true, at: now) }
+            else if let available = hostLAN.available() {
+                checkHostHandoff(networkAvailable: available, at: now)
+            }
             return
         }
         guard smart else { return }
@@ -246,8 +250,13 @@ final class FollowSession {
         guard config.role == .host, !sleeping else { return }
         let mayRelease = !connected && !networkAvailable && !hostReleased
         let blocked = turns?.busy == true || (mayRelease && !canYieldBluetooth())
-        guard let enable = hostHandoff.update(connected: connected, networkAvailable: networkAvailable,
-                                               busy: blocked, now: time) else { return }
+        let wasPending = hostHandoff.pending
+        let command = hostHandoff.update(connected: connected, networkAvailable: networkAvailable,
+                                         busy: blocked, now: time)
+        if !wasPending && hostHandoff.pending {
+            Log.write("主机局域网已断开，等待空闲后让出蓝牙")
+        }
+        guard let enable = command else { return }
         if !enable {
             // Detach only the BLE stream. No recorder stop or file commands.
             detachBluetooth()
@@ -288,8 +297,6 @@ final class FollowSession {
     }
 
     func stop() {
-        pathMonitor?.cancel()
-        pathMonitor = nil
         turnTimer?.cancel()
         turnTimer = nil
         turns?.interrupt()
@@ -486,7 +493,10 @@ final class FollowSession {
                 turns.connect(supported: network.supportsTurns)
                 turns.packet(message)
                 if case .hello = message { reportReceiverMode() }
-                if case .bluetooth(let mode) = message, turns.compatible { hostHandoff.report(mode) }
+                if case .bluetooth(let mode) = message, turns.compatible {
+                    hostHandoff.report(mode)
+                    Log.write("接收端蓝牙模式：\(mode)")
+                }
             } else if case .hello = message, config.role == .host { network.send(.turn(.hello(0))) }
         case .activity(let idle):
             router.report(idle, now: now)

@@ -4,9 +4,9 @@
 
 [中文说明](README.zh-CN.md)
 
-## 1.3.1 · Universal Control and Smart Standalone
+## 1.3.2 · Universal Control and Smart Standalone
 
-Update both Macs. After losing its own network and a paired Smart Standalone receiver, an idle host can release Bluetooth. Wait for the MacBook to connect directly. Press the recorder button to start recording, use Space to finish a sentence, and press Left Option + Left Command for the next sentence. Skip the button if the recorder is already recording.
+Use 1.3.2 on the host and 1.3.1 or later on the receiver. After losing both its physical LAN and the paired Smart Standalone receiver, an idle host can release Bluetooth even if a VPN tunnel stays up. WeType still needs internet access on the Mac handling dictation. Wait for the MacBook to connect directly. Press the recorder button to start recording, use Space to finish a sentence, and press Left Option + Left Command for the next sentence. Skip the button if the recorder is already recording.
 
 For coordinated dictation on macOS 14.2+, migrate both Macs using the [setup and validation guide](docs/unified-hotkey.zh-CN.md). Set WeType and BeanMic to Left Control + Left Shift + 9 on the host and Left Control + Left Shift + 8 on the receiver. Use Left Option + Left Command for everyday dictation. The previous WeType binding below is for compatibility mode only.
 
