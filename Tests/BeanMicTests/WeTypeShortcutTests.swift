@@ -115,3 +115,29 @@ import IOKit.hidsystem
         #expect(WeTypeShortcut.commitBase(for: flag) == nil)
     }
 }
+
+@Test func weTypeMicCanOpenBeforeOrAfterKeyRelease() {
+    var start = DictationStart()
+    #expect(start.observe(true, now: 2) == false)
+    start.shortcut(now: 2.2)
+    #expect(start.observe(true, now: 2.3) == true)
+    #expect(start.observe(true, now: 2.4) == nil)
+    #expect(start.observe(false, now: 4) == false)
+    start.shortcut(now: 5)
+    #expect(start.observe(false, now: 5.1) == nil)
+    #expect(start.observe(true, now: 5.2) == true)
+    #expect(start.observe(true, now: 5.3) == nil)
+}
+
+@Test func lateReleaseCannotClaimUnrelatedListening() {
+    var start = DictationStart()
+    _ = start.observe(true, now: 1)
+    start.shortcut(now: 4)
+    #expect(start.observe(true, now: 4.1) == nil)
+    _ = start.observe(false, now: 5)
+    start.shortcut(now: 6)
+    #expect(start.observe(true, now: 8) == false)
+    start.shortcut(now: 8.1)
+    #expect(start.observe(false, now: 8.2) == false)
+    #expect(start.observe(true, now: 8.3) == false)
+}

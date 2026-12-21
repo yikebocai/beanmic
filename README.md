@@ -24,7 +24,7 @@ At the start of each dictation, BeanMic selects the Mac with the most recent key
 3. **MacBook** — Choose **设为接收端** and enter the code. New receivers have Smart Standalone checked by default. Existing receivers can enable **智能独立模式** under **自动跟随**.
 4. Allow Local Network and Accessibility access for BeanMic and microphone access for WeType on both Macs. Allow Bluetooth on the host and on any MacBook using Smart Standalone. Confirm the recorder when prompted on first direct use and wait for **已连接**.
 
-### Multiple dictations in one recording (1.2.1)
+### Multiple dictations in one recording (1.2.2)
 
 Update both Macs and use WeType in toggle mode. On macOS 14.2 or later with Accessibility enabled, press **Space** to finish dictation. Letters, digits and punctuation also work. BeanMic consumes that press and WeType inserts the text. **The recorder keeps recording** until you stop it with the hardware button.
 

@@ -219,6 +219,7 @@ private final class SampleSink: FollowAudioOutput {
     session.restoreAudio()
     #expect(session.target == .interrupted)
     idle = 1
+    session.listeningChanged(true, manual: false)
     session.restoreAudio() // watchdog cannot undo privacy interruption
     _ = session.deliver([], pcm: pcm)
     #expect(sink.samples == 1920)
@@ -235,8 +236,10 @@ private final class SampleSink: FollowAudioOutput {
     let key = PairingKey()
     var count = 0
     var listening = true
-    let host = try #require(FollowSession(config: .init(role: .host, key: key), audio: SampleSink(),
-        readIdle: { 5000 }, canTrigger: { true }))
+    var hostIdle: UInt32 = 5000
+    let localSink = SampleSink()
+    let host = try #require(FollowSession(config: .init(role: .host, key: key), audio: localSink,
+        readIdle: { hostIdle }, canTrigger: { true }))
     let receiver = try #require(FollowSession(config: .init(role: .receiver, key: key), audio: SampleSink(),
         readIdle: { 10 }, canTrigger: { true },
         weType: WeTypeShortcut(listening: { listening }, post: { count += 1; return true })))
@@ -262,10 +265,29 @@ private final class SampleSink: FollowAudioOutput {
     #expect(host.target == .idle)
     #expect(!receiver.receiving)
     #expect(count == 0)
+    // A shadow activation on the source Mac must not steal remote focus.
+    host.listeningChanged(true, manual: false)
+    #expect(host.target == .idle)
+    host.listeningChanged(false, manual: false)
+    hostIdle = 0
+    // WeType opens before key release, or a key-up never arrives.
+    host.listeningChanged(true, manual: false)
+    #expect(host.target == .local)
+    let format = try #require(AVAudioFormat(standardFormatWithSampleRate: 48000, channels: 1))
+    let pcm = try #require(AVAudioPCMBuffer(pcmFormat: format, frameCapacity: 960))
+    pcm.frameLength = 960
+    _ = host.deliver([], pcm: pcm)
+    #expect(localSink.samples == 960)
+    #expect(count == 0)
+    host.listeningChanged(false, manual: false)
+    hostIdle = 5000
     host.remoteShortcut() // only host saw the shared keyboard
     try await Task.sleep(for: .milliseconds(550))
     #expect(host.target == .remote)
     #expect(count == 1)
+    hostIdle = 0
+    host.listeningChanged(true, manual: false)
+    #expect(host.target == .remote)
     host.listeningChanged(true, manual: true)
     #expect(host.target == .local)
     #expect(host.preserveRecording)

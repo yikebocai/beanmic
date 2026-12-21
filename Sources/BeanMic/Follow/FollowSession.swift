@@ -27,6 +27,7 @@ final class FollowSession {
     private var router = FollowRouter()
     private var sourceOpen = false
     private var manualReceiverActive = false
+    private var localListening = false
     private var routeRevision = 0
     private(set) var preserveRecording = false
     private var decoder: OpusDecoder?
@@ -127,6 +128,7 @@ final class FollowSession {
                 if self.receiving { self.audio.ensureDeviceUnmutedAndFullVolume() }
             }
             if self.readIdle() == .max { self.interruptLocal() }
+            else if self.target == .idle { self.recoverWaitingInput() }
             self.checkHandoff()
             self.refreshStatus()
         }
@@ -236,6 +238,7 @@ final class FollowSession {
         routeRevision += 1
         router.end()
         network.send(.stop)
+        Log.write("接收端听写结束，录音豆等待下一次听写")
         onChange?()
     }
 
@@ -252,6 +255,26 @@ final class FollowSession {
         onChange?()
     }
 
+    // The receiver has finished and the recorder is still streaming. WeType
+    // can open the local microphone before the final modifier release or
+    // without a complete HID gesture. Recover only an unassigned stream.
+    private func recoverWaitingInput() {
+        guard sourceOpen, target == .idle, localListening, !sleeping,
+              config.role == .host, readIdle() != .max, !prefersRemote else { return }
+        routeLocal()
+    }
+
+    private func routeLocal() {
+        routeRevision += 1
+        if target == .remote { pauseRemote() }
+        guard target != .local else { return }
+        audio.clearBuffer()
+        router.end()
+        router.restoreAudio(unlocked: true)
+        Log.write("检测到本机微信收音，已恢复录音豆 → BlackHole 2ch")
+        onChange?()
+    }
+
     func listeningChanged(_ active: Bool, manual: Bool) {
         guard !sleeping else { return }
         if config.role == .receiver && !direct {
@@ -261,15 +284,11 @@ final class FollowSession {
             if network.supportsDictation && (!active || (manual && activity != .max)) {
                 network.send(.dictation(active))
             }
-        } else if active && manual && sourceOpen && readIdle() != .max {
-            routeRevision += 1
-            if target == .remote { pauseRemote() }
-            if target != .local {
-                audio.clearBuffer()
-                router.end()
-                router.restoreAudio(unlocked: true)
-                onChange?()
-            }
+        } else {
+            localListening = active && sourceOpen && readIdle() != .max
+            guard localListening else { return }
+            if manual { routeLocal() }
+            else { recoverWaitingInput() }
         }
     }
 
@@ -289,6 +308,7 @@ final class FollowSession {
 
     func end() {
         sourceOpen = false
+        localListening = false
         routeRevision += 1
         if target == .remote { network.send(.stop) }
         router.end()
@@ -305,11 +325,13 @@ final class FollowSession {
 
     func detachBluetooth() {
         sourceOpen = false
+        localListening = false
         if target == .local { end() }
         else { interruptStream() }
     }
 
     private func interruptLocal() {
+        localListening = false
         manualReceiverActive = false
         if receiving {
             network.send(.activity(.max))

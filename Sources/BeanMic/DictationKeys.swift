@@ -74,6 +74,27 @@ struct DictationGesture {
     }
 }
 
+/// Either the microphone or the final modifier release can arrive first.
+/// Report a late match once, on the next positive Core Audio sample.
+struct DictationStart {
+    private(set) var listening = false
+    private var pendingUntil: TimeInterval?
+    private var unmatchedUntil: TimeInterval?
+
+    mutating func shortcut(now: TimeInterval) {
+        if !listening || (unmatchedUntil ?? 0) > now { pendingUntil = now + 1.5 }
+    }
+
+    mutating func observe(_ active: Bool, now: TimeInterval) -> Bool? {
+        let manual = active && (pendingUntil ?? 0) > now
+        guard active != listening || manual else { return nil }
+        listening = active
+        pendingUntil = nil
+        unmatchedUntil = active && !manual ? now + 1.5 : nil
+        return manual
+    }
+}
+
 @MainActor
 final class DictationKeys {
     var preferRemote: () -> Bool = { false }
@@ -82,8 +103,8 @@ final class DictationKeys {
     private var tap: CFMachPort?
     private var timer: DispatchSourceTimer?
     private var gesture = DictationGesture()
-    private var listening = false
-    private var manualUntil: TimeInterval = 0
+    private var detection = DictationStart()
+    private var listening: Bool { detection.listening }
     private var lastSample: TimeInterval = 0
     private var now: TimeInterval { ProcessInfo.processInfo.systemUptime }
 
@@ -117,18 +138,15 @@ final class DictationKeys {
         if let tap { CFMachPortInvalidate(tap) }
         tap = nil
         gesture = DictationGesture()
-        listening = false
-        manualUntil = 0
+        detection = DictationStart()
     }
 
     private func sample() {
         guard let active = WeTypeShortcut.isListening else { return }
         lastSample = now
-        guard active != listening else { return }
-        listening = active
+        guard let manual = detection.observe(active, now: lastSample) else { return }
         if !active { gesture.ended() }
-        onListening(active, active && now < manualUntil)
-        manualUntil = 0
+        onListening(active, manual)
     }
 
     private func consume(_ type: CGEventType, _ event: CGEvent) -> Bool {
@@ -146,7 +164,7 @@ final class DictationKeys {
         case .pass: return false
         case .suppress: return true
         case .local:
-            manualUntil = now + 1.5
+            detection.shortcut(now: now)
             return false
         case .remote:
             onRemoteShortcut()
