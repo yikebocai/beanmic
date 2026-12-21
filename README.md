@@ -4,13 +4,27 @@
 
 [中文说明](README.zh-CN.md)
 
-## Auto Follow for two Macs (fork feature)
+## Auto Follow for two Macs
 
-Choose **设为主机** on the Mac connected to the recorder and **设为接收端** on the other Mac. Enter the host's pairing code on the receiver. Both Macs need BlackHole 2ch, WeType with the global Left Option + Left Command shortcut, Accessibility permission and local network access. Keep the host awake and both Macs on the same Bonjour-enabled LAN.
+Click a text field on your Mac mini or MacBook, wait about half a second, then **press the recorder button once to start dictation and again to finish**. WeType inserts the text into the focused field. BeanMic never presses Return.
 
-**Smart Standalone (1.2.0)** lets the receiver connect directly over Bluetooth after about six seconds without an authenticated host. It releases Bluetooth once the host has been back for three seconds and dictation and cleanup are finished. Pairing stays intact. New receivers have this option checked by default. Existing receivers can enable **智能独立模式** under **自动跟随**. Allow Bluetooth and confirm the recorder on first use. A recorder still in use by another Mac cannot be taken over forcibly.
+At the start of each recording, BeanMic selects the Mac with the most recent keyboard, mouse or trackpad activity. The selection stays fixed until you finish. Double-tapping the top of the recorder marks a highlight. Switching Macs requires no extra button press.
 
-Click a text field on either Mac, wait half a second, then press the recorder button to start and again to finish. Each recording stays on the most recently used Mac. The host sends Opus audio over an encrypted connection only when the receiver is selected. If the receiver is unavailable at the start, an unlocked host takes over. Choose **仅本机** for standalone use. See the [setup and troubleshooting guide in Chinese](docs/auto-follow.zh-CN.md).
+| Scenario | What happens |
+| --- | --- |
+| Both Macs are online | The host connects to the recorder over Bluetooth. When the receiver is selected, the host forwards encrypted audio over the LAN. |
+| The receiver is offline or locked | New dictation sessions go to the unlocked host. |
+| You take the MacBook away | With Smart Standalone enabled, the unlocked MacBook starts trying to connect over Bluetooth after about six seconds without the host. |
+| You return | Once the host connection has been stable for about three seconds and dictation and cleanup have finished, the MacBook releases Bluetooth. Pairing stays intact. |
+
+### Pair the Macs
+
+1. Connect both Macs to the same Bonjour-enabled LAN. [Install BeanMic](#build--install), BlackHole 2ch and WeType on both. In WeType, select `BlackHole 2ch`, set the voice shortcut to **Left Option + Left Command** and enable it globally.
+2. **Mac mini** — Choose **设为主机** and generate a pairing code. To view an existing code, use **自动跟随 → 查看配对码**. Keep the host awake while using both Macs.
+3. **MacBook** — Choose **设为接收端** and enter the code. New receivers have Smart Standalone checked by default. Existing receivers can enable **智能独立模式** under **自动跟随**.
+4. Allow Local Network and Accessibility access for BeanMic and microphone access for WeType on both Macs. Allow Bluetooth on the host and on any MacBook using Smart Standalone. Confirm the recorder when prompted on first direct use and wait for **已连接**.
+
+> **Microphone unavailable after an upgrade?** If the menu shows **已接管旧录音**, press once to end the previous recording, wait two seconds, then press again to start dictation. See the [pairing and troubleshooting guide in Chinese](docs/auto-follow.zh-CN.md).
 
 ## Why BeanMic?
 
@@ -45,14 +59,16 @@ brew install blackhole-2ch && sudo killall coreaudiod
 ## Build & Install
 
 ```bash
-git clone --branch feat/auto-follow https://github.com/yikebocai/beanmic.git
+git clone https://github.com/yikebocai/beanmic.git
 cd beanmic
 chmod +x scripts/build-app.sh
 ./scripts/build-app.sh
 open ~/Applications/BeanMic.app
 ```
 
-## Setup
+## Single-Mac setup
+
+Choose **仅本机** on first launch. If your MacBook is already paired, keep it in receiver mode and use Smart Standalone to retain the pairing when away from the host.
 
 1. Grant **Bluetooth** permission when macOS prompts on first launch.
 2. In **System Settings → Sound → Input** (or inside your voice input app), select **`BlackHole 2ch`**.
