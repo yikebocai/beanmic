@@ -61,6 +61,8 @@ enum MacActivity {
 struct FollowConfig {
     var role: FollowRole
     var key: PairingKey?
+    // Existing receiver installations keep their original network-only behavior.
+    var smartStandalone = false
     static let off = FollowConfig(role: .standalone)
     static let url = Log.dir.appendingPathComponent("auto-follow.json")
 
@@ -69,7 +71,8 @@ struct FollowConfig {
               let values = try? JSONDecoder().decode([String: String].self, from: data),
               let role = FollowRole(rawValue: values["role"] ?? ""), role != .standalone,
               let key = PairingKey(code: values["key"] ?? "") else { return .off }
-        return FollowConfig(role: role, key: key)
+        return FollowConfig(role: role, key: key,
+                            smartStandalone: role == .receiver && values["smartStandalone"] == "1")
     }
 
     func save(to file: URL = url) throws {
@@ -78,7 +81,10 @@ struct FollowConfig {
             if fm.fileExists(atPath: file.path) { try fm.removeItem(at: file) }
             return
         }
-        let data = try JSONEncoder().encode(["role": role.rawValue, "key": key.code])
+        let data = try JSONEncoder().encode([
+            "role": role.rawValue, "key": key.code,
+            "smartStandalone": role == .receiver && smartStandalone ? "1" : "0"
+        ])
         let temp = file.deletingLastPathComponent().appendingPathComponent(UUID().uuidString)
         guard fm.createFile(atPath: temp.path, contents: data, attributes: [.posixPermissions: 0o600]) else {
             throw CocoaError(.fileWriteUnknown)

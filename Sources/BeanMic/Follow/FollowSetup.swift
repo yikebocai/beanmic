@@ -35,12 +35,22 @@ enum FollowSetup {
             alert.informativeText = "请只与自己的主机配对。此 Mac 会发送键鼠空闲时长，接收音频并调用微信输入法（左 ⌥ + 左 ⌘）。两台 Mac 都需要 BlackHole 2ch。"
             let field = PairingField(frame: NSRect(x: 0, y: 0, width: 380, height: 26))
             field.placeholderString = "粘贴 32 位配对码，可包含连字符"
-            alert.accessoryView = field
+            let smart = NSButton(checkboxWithTitle: "智能独立模式 · 主机离线时用蓝牙直连录音豆", target: nil, action: nil)
+            smart.state = .on
+            let stack = NSStackView(views: [field, smart])
+            stack.orientation = .vertical
+            stack.alignment = .leading
+            stack.spacing = 10
+            field.widthAnchor.constraint(equalToConstant: 380).isActive = true
+            stack.frame.size = stack.fittingSize
+            alert.accessoryView = stack
             alert.window.initialFirstResponder = field
             alert.addButton(withTitle: "连接")
             alert.addButton(withTitle: "取消")
             while alert.runModal() == .alertFirstButtonReturn {
-                if let key = PairingKey(code: field.stringValue) { return FollowConfig(role: role, key: key) }
+                if let key = PairingKey(code: field.stringValue) {
+                    return FollowConfig(role: role, key: key, smartStandalone: smart.state == .on)
+                }
                 alert.messageText = "配对码格式不正确，请重新输入"
             }
             return nil
@@ -51,6 +61,17 @@ enum FollowSetup {
         let key = PairingKey()
         show(key)
         return FollowConfig(role: role, key: key)
+    }
+
+    static func confirmFirstRecorder(name: String, id: UUID) -> Bool {
+        NSApp.activate(ignoringOtherApps: true)
+        let alert = NSAlert()
+        alert.messageText = "首次蓝牙直连，确认是你的录音豆？"
+        let device = name.isEmpty ? "soundcore Work" : name
+        alert.informativeText = "发现 \(device)（本机标识末六位 \(id.uuidString.suffix(6))）。请确认附近只有自己的录音豆处于唤醒状态。连接成功后将记住这颗设备，之后自动接管。"
+        alert.addButton(withTitle: "连接并记住")
+        alert.addButton(withTitle: "取消")
+        return alert.runModal() == .alertFirstButtonReturn
     }
 
     static func show(_ key: PairingKey) {

@@ -148,3 +148,51 @@ private final class SampleSink: FollowAudioOutput {
     #expect(shortcutCount == 4)
     host.end()
 }
+
+@Test(.enabled(if: ProcessInfo.processInfo.environment["BEANMIC_TEST_BONJOUR"] == "1"))
+@MainActor func smartReceiverSurvivesHostSleepAndDefersHandoff() async throws {
+    let key = PairingKey()
+    var hostChanges: [Bool] = [], receiverChanges: [Bool] = []
+    var pendingCleanup = false
+    var shortcuts = 0
+    let host = try #require(FollowSession(config: .init(role: .host, key: key), audio: SampleSink(),
+                                          readIdle: { 3000 }, canTrigger: { true }))
+    let config = FollowConfig(role: .receiver, key: key, smartStandalone: true)
+    let receiver = try #require(FollowSession(config: config, audio: SampleSink(),
+        readIdle: { 10 }, canTrigger: { true },
+        weType: WeTypeShortcut(listening: { nil }, post: { shortcuts += 1; return true })))
+    host.onBluetoothChange = { hostChanges.append($0) }
+    receiver.onBluetoothChange = { receiverChanges.append($0) }
+    receiver.bluetoothBusy = { pendingCleanup }
+    host.start()
+    receiver.start()
+    defer { receiver.stop(); host.stop() }
+    for _ in 0..<100 where host.status != "下次输入 · 接收端" { try await Task.sleep(for: .milliseconds(100)) }
+    try #require(host.status == "下次输入 · 接收端")
+    host.sleep()
+    #expect(hostChanges == [false])
+    for _ in 0..<115 where !receiver.direct { try await Task.sleep(for: .milliseconds(100)) }
+    try #require(receiver.direct)
+    #expect(receiverChanges == [true])
+    receiver.begin()
+    try #require(receiver.target == .local)
+    host.wake()
+    #expect(hostChanges == [false, true])
+    for _ in 0..<100 where !receiver.connected { try await Task.sleep(for: .milliseconds(100)) }
+    try #require(receiver.connected)
+    try await Task.sleep(for: .milliseconds(4200))
+    #expect(receiver.direct)
+    #expect(host.status == "下次输入 · 本机")
+    #expect(shortcuts == 0)
+    pendingCleanup = true
+    receiver.end()
+    try await Task.sleep(for: .milliseconds(1200))
+    #expect(receiver.direct)
+    pendingCleanup = false
+    for _ in 0..<40 where host.status != "下次输入 · 接收端" { try await Task.sleep(for: .milliseconds(100)) }
+    #expect(!receiver.direct)
+    #expect(receiverChanges == [true, false])
+    #expect(host.status == "下次输入 · 接收端")
+    #expect(receiver.config.key == key)
+    #expect(shortcuts == 0)
+}

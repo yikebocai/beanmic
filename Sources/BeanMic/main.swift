@@ -18,7 +18,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         if controller.follow == nil && !UserDefaults.standard.bool(forKey: "didChooseFollowRole") {
             let prompt = NSAlert()
             prompt.messageText = "这台 Mac 如何使用录音豆？"
-            prompt.informativeText = "仅本机和主机会通过蓝牙连接录音豆。接收端只接收配对主机的语音，不连接蓝牙。之后可以在菜单栏的「自动跟随」中更改。"
+            prompt.informativeText = "仅本机和主机会通过蓝牙连接录音豆。接收端可启用智能独立模式，在主机离线时通过蓝牙直连。之后可以在菜单栏的「自动跟随」中更改。"
             prompt.addButton(withTitle: "仅本机")
             prompt.addButton(withTitle: "设为主机")
             prompt.addButton(withTitle: "设为接收端")
@@ -133,7 +133,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         statusEntry.isEnabled = false
         menu.addItem(statusEntry)
 
-        if let follow = controller.follow, !controller.receiverOnly, controller.streamPhase == .idle {
+        if let follow = controller.follow, follow.direct {
+            menu.addItem(withTitle: follow.directStatus, action: nil, keyEquivalent: "")
+        } else if let follow = controller.follow, !controller.receiverOnly, controller.streamPhase == .idle {
             menu.addItem(withTitle: follow.status, action: nil, keyEquivalent: "")
         }
 
@@ -195,13 +197,21 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         if !controller.receiverOnly { menu.addItem(recToggleItem) }
 
         let role = controller.follow?.config.role ?? .standalone
-        let followItem = NSMenuItem(title: "自动跟随：" + role.label, action: nil, keyEquivalent: "")
+        let label = controller.follow?.direct == true ? "接收端 · 智能独立" : role.label
+        let followItem = NSMenuItem(title: "自动跟随：" + label, action: nil, keyEquivalent: "")
         let roles = NSMenu()
         for choice: FollowRole in [.standalone, .host, .receiver] {
             let item = roles.addItem(withTitle: choice.label, action: #selector(changeRole(_:)), keyEquivalent: "")
             item.target = self
             item.representedObject = choice.rawValue
             item.state = choice == role ? .on : .off
+        }
+        if role == .receiver {
+            roles.addItem(.separator())
+            let smart = roles.addItem(withTitle: "智能独立模式 · 主机离线时蓝牙直连",
+                                      action: #selector(toggleSmartStandalone), keyEquivalent: "")
+            smart.target = self
+            smart.state = controller.follow?.config.smartStandalone == true ? .on : .off
         }
         if role != .standalone {
             roles.addItem(.separator())
@@ -279,17 +289,30 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         catch { NSAlert(error: error).runModal(); return false }
     }
 
+    @objc private func toggleSmartStandalone() {
+        guard var config = controller.follow?.config, config.role == .receiver else { return }
+        config.smartStandalone.toggle()
+        applyRole(config)
+    }
+
     @objc private func changeRole(_ sender: NSMenuItem) {
         guard let raw = sender.representedObject as? String, let role = FollowRole(rawValue: raw),
               sender.state != .on else { return }
         NSApp.activate(ignoringOtherApps: true)
-        if controller.busy {
-            let alert = NSAlert()
-            alert.messageText = "请先结束本次收音，再更改自动跟随设置。"
-            alert.runModal()
-            return
-        }
-        guard let config = FollowSetup.configure(role), !controller.busy, persist(config) else { return }
+        guard canChangeRole(), let config = FollowSetup.configure(role) else { return }
+        applyRole(config)
+    }
+
+    private func canChangeRole() -> Bool {
+        guard controller.busy else { return true }
+        let alert = NSAlert()
+        alert.messageText = "请先结束本次收音，再更改自动跟随设置。"
+        alert.runModal()
+        return false
+    }
+
+    private func applyRole(_ config: FollowConfig) {
+        guard canChangeRole(), persist(config) else { return }
         permTimer?.invalidate()
         permTimer = nil
         controller.stop()

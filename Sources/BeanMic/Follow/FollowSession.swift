@@ -33,10 +33,22 @@ final class FollowSession {
     private var observers: [NSObjectProtocol] = []
     var onChange: (() -> Void)?
     var onLocalInterrupt: (() -> Void)?
+    var onBluetoothChange: ((Bool) -> Void)?
+    var bluetoothBusy: () -> Bool = { false }
+    private var handoff = SmartStandalone()
+    private var sleeping = false
+    private var releasedForSleep = false
+    var direct: Bool { handoff.direct }
+    private var smart: Bool { config.role == .receiver && config.smartStandalone }
 
     var target: FollowRouter.Target { router.target }
     var receiving: Bool { decoder != nil || finishing }
     var connected: Bool { network.ready }
+    var directStatus: String {
+        guard connected else { return "智能独立 · 蓝牙直连" }
+        return bluetoothBusy() ? "主机已恢复 · 本次结束后交还" : "主机已恢复 · 准备交还"
+    }
+
     var status: String {
         if receiving { return "正在接收 · BlackHole 2ch" }
         switch target {
@@ -45,7 +57,11 @@ final class FollowSession {
         case .local: return "正在本机收音"
         case .idle: break
         }
-        guard connected else { return network.status }
+        if direct { return directStatus }
+        guard connected else {
+            if smart { return "智能独立 · 等待主机或转为直连" }
+            return network.status
+        }
         if config.role == .receiver {
             if !audio.isRunning { return "已连接 · 等待 BlackHole 2ch" }
             if !canTrigger() { return "已连接 · 请检查微信输入法和辅助功能" }
@@ -59,7 +75,9 @@ final class FollowSession {
     }
 
     private var now: TimeInterval { ProcessInfo.processInfo.systemUptime }
-    private var activity: UInt32 { audio.isRunning && canTrigger() ? readIdle() : .max }
+    private var activity: UInt32 {
+        !direct && !sleeping && audio.isRunning && canTrigger() ? readIdle() : .max
+    }
 
     init?(config: FollowConfig, audio: FollowAudioOutput,
           readIdle: @escaping () -> UInt32 = { MacActivity.idle },
@@ -79,13 +97,19 @@ final class FollowSession {
     func start() {
         network.activity = { [weak self] in self?.activity ?? .max }
         network.onPacket = { [weak self] packet in self?.process(packet) }
-        network.onChange = { [weak self] in self?.onChange?() }
+        network.onChange = { [weak self] in
+            guard let self else { return }
+            self.handoff.observe(connected: self.connected, now: self.now)
+            self.onChange?()
+        }
         network.onDisconnect = { [weak self] in
             guard let self else { return }
+            self.handoff.observe(connected: false, now: self.now)
             self.router.disconnected()
             self.finishReceiving()
             self.onChange?()
         }
+        handoff.observe(connected: false, now: now)
         network.start()
         let timer = DispatchSource.makeTimerSource(queue: .main)
         timer.schedule(deadline: .now() + 1, repeating: 1)
@@ -96,15 +120,60 @@ final class FollowSession {
                 if self.receiving { self.audio.ensureDeviceUnmutedAndFullVolume() }
             }
             if self.readIdle() == .max { self.interruptLocal() }
+            self.checkHandoff()
             self.refreshStatus()
         }
         tick = timer
         timer.resume()
         let center = NSWorkspace.shared.notificationCenter
-        for name in [NSWorkspace.willSleepNotification, NSWorkspace.sessionDidResignActiveNotification] {
+        for name in [NSWorkspace.willSleepNotification, NSWorkspace.didWakeNotification,
+                     NSWorkspace.sessionDidResignActiveNotification] {
             observers.append(center.addObserver(forName: name, object: nil, queue: .main) { [weak self] _ in
-                MainActor.assumeIsolated { self?.interruptLocal() }
+                MainActor.assumeIsolated {
+                    if name == NSWorkspace.didWakeNotification { self?.wake() }
+                    else if name == NSWorkspace.willSleepNotification { self?.sleep() }
+                    else { self?.interruptLocal() }
+                }
             })
+        }
+    }
+
+    private func checkHandoff() {
+        guard smart, !sleeping else { return }
+        let busy = receiving || bluetoothBusy() || target == .local
+        guard let enable = handoff.update(connected: connected, unlocked: readIdle() != .max,
+                                          busy: busy, now: now) else { return }
+        // Request BLE cancellation before the next activity report can
+        // make this receiver a network target again.
+        if !enable { router.end() }
+        onBluetoothChange?(enable)
+        onChange?()
+    }
+
+    func sleep() {
+        guard !sleeping else { return }
+        sleeping = true
+        interruptLocal()
+        network.stop()
+        // Release an idle recorder before sleep, even if macOS keeps BLE alive.
+        guard (config.role == .host || direct), !bluetoothBusy() else { return }
+        releasedForSleep = config.role == .host
+        if direct {
+            handoff = SmartStandalone()
+            router.end()
+        }
+        onBluetoothChange?(false)
+    }
+
+    func wake() {
+        guard sleeping else { return }
+        sleeping = false
+        if !direct { handoff = SmartStandalone() }
+        handoff.observe(connected: false, now: now)
+        network.start()
+        if releasedForSleep {
+            releasedForSleep = false
+            onBluetoothChange?(true)
         }
     }
 

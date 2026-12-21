@@ -8,6 +8,8 @@
 
 Choose **设为主机** on the Mac connected to the recorder and **设为接收端** on the other Mac. Enter the host's pairing code on the receiver. Both Macs need BlackHole 2ch, WeType with the global Left Option + Left Command shortcut, Accessibility permission and local network access. Keep the host awake and both Macs on the same Bonjour-enabled LAN.
 
+**Smart Standalone (1.2.0)** lets the receiver connect directly over Bluetooth after about six seconds without an authenticated host. It releases Bluetooth once the host has been back for three seconds and dictation and cleanup are finished. Pairing stays intact. New receivers have this option checked by default. Existing receivers can enable **智能独立模式** under **自动跟随**. Allow Bluetooth and confirm the recorder on first use. A recorder still in use by another Mac cannot be taken over forcibly.
+
 Click a text field on either Mac, wait half a second, then press the recorder button to start and again to finish. Each recording stays on the most recently used Mac. The host sends Opus audio over an encrypted connection only when the receiver is selected. If the receiver is unavailable at the start, an unlocked host takes over. Choose **仅本机** for standalone use. See the [setup and troubleshooting guide in Chinese](docs/auto-follow.zh-CN.md).
 
 ## Why BeanMic?
