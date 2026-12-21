@@ -34,9 +34,10 @@ struct SmartStandalone {
 /// A CoreBluetooth identifier belongs to this Mac. Never take the host's UUID
 /// or silently switch to another recorder when the remembered one is absent.
 enum DirectRecorder {
-    static func select(known: UUID?, candidates: [UUID]) -> UUID? {
-        if let known { return candidates.contains(known) ? known : nil }
-        return candidates.count == 1 ? candidates.first : nil
+    static func select(known: UUID?, candidates: [UUID], approve: () -> UUID? = { nil }) -> UUID? {
+        if let known, candidates.contains(known) { return known }
+        guard !candidates.isEmpty, let id = approve(), candidates.contains(id) else { return nil }
+        return id
     }
 }
 

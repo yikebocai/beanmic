@@ -37,7 +37,7 @@ import Testing
 @Test func directModeUsesOnlyOneRecorder() {
     let recorder = UUID(), other = UUID()
     #expect(DirectRecorder.select(known: nil, candidates: []) == nil)
-    #expect(DirectRecorder.select(known: nil, candidates: [recorder]) == recorder)
+    #expect(DirectRecorder.select(known: nil, candidates: [recorder]) == nil)
     #expect(DirectRecorder.select(known: nil, candidates: [other, recorder]) == nil)
     #expect(DirectRecorder.select(known: recorder, candidates: [other, recorder]) == recorder)
     #expect(DirectRecorder.select(known: recorder, candidates: [other]) == nil)
@@ -100,4 +100,24 @@ import Testing
     #expect(host.update(connected: false, networkAvailable: false, busy: false, now: 48) == false)
     #expect(host.update(connected: false, networkAvailable: true, busy: false, now: 49) == nil)
     #expect(host.update(connected: false, networkAvailable: true, busy: false, now: 61) == true)
+}
+
+@Test func changedBluetoothIdentifierRequiresAnExplicitCurrentSelection() {
+    let old = UUID(), new = UUID(), other = UUID()
+    var prompts = 0
+    func choose(_ candidates: [UUID], _ approval: UUID?) -> UUID? {
+        DirectRecorder.select(known: old, candidates: candidates) {
+            prompts += 1
+            return approval
+        }
+    }
+    #expect(choose([other, old], other) == old)
+    #expect(choose([], new) == nil)
+    #expect(prompts == 0)
+    #expect(choose([new], nil) == nil)
+    #expect(choose([new], other) == nil)
+    #expect(choose([new, other], nil) == nil)
+    #expect(choose([other, new], new) == new)
+    #expect(choose([new], new) == new)
+    #expect(prompts == 5)
 }

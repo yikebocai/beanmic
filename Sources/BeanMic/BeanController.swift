@@ -97,7 +97,6 @@ final class BeanController {
     // Keep the network session alive across independent Bluetooth lifetimes.
     private var link: Link?
     private var pendingCleanup = 0
-    private var approvedRecorder: UUID?
     private var stopped = true
     private var streamGeneration = 0
     let follow: FollowSession?
@@ -406,36 +405,31 @@ final class BeanController {
             let matches = found.filter { $0.serviceMatch }
             let chosen: Discovered?
             if direct {
-                let selected = DirectRecorder.select(known: known, candidates: matches.map { $0.peripheral.identifier })
-                chosen = matches.first { $0.peripheral.identifier == selected }
-                if chosen == nil && !matches.isEmpty {
-                    throw LinkError.missing(known == nil ? "附近有多个录音豆，请只唤醒自己的设备" : "等待上次连接的录音豆")
+                guard follow?.connected == false, MacActivity.unlocked else {
+                    throw LinkError.missing("等待独立连接")
                 }
+                let ids = matches.map { $0.peripheral.identifier }
+                let selected = DirectRecorder.select(known: known, candidates: ids) {
+                    FollowSetup.confirmRecorder(matches.map {
+                        ($0.peripheral.identifier, $0.name, $0.rssi)
+                    }, replacing: known != nil)
+                }
+                // The modal dialog runs a nested event loop. A host may have
+                // returned, or this connection attempt may have been retired.
+                try Task.checkCancellation()
+                guard follow?.connected == false, MacActivity.unlocked, self.link === link else {
+                    throw LinkError.missing("等待独立连接")
+                }
+                if selected == nil && !matches.isEmpty {
+                    connectionState = .failed("未确认录音豆，点「重新连接」重试")
+                    throw CancellationError()
+                }
+                chosen = matches.first { $0.peripheral.identifier == selected }
             } else {
                 chosen = matches.first ?? found.first
             }
             guard let chosen else {
                 throw LinkError.missing("未发现录音豆（请确认录音豆不在充电盒里或按一下机身按键唤醒）")
-            }
-            if direct {
-                // An unattended first scan may find a stranger's recorder. Ask once
-                // before reading its audio or enabling any temporary-file cleanup.
-                guard follow?.connected == false, MacActivity.unlocked else {
-                    throw LinkError.missing("等待独立连接")
-                }
-                let id = chosen.peripheral.identifier
-                if known == nil && approvedRecorder != id {
-                    let approved = FollowSetup.confirmFirstRecorder(name: chosen.name, id: id)
-                    try Task.checkCancellation()
-                    guard approved else {
-                        connectionState = .failed("未确认录音豆，点「重新连接」重试")
-                        throw CancellationError()
-                    }
-                    approvedRecorder = id
-                    guard follow?.connected == false, MacActivity.unlocked else {
-                        throw LinkError.missing("等待独立连接")
-                    }
-                }
             }
             if !chosen.name.isEmpty { deviceName = chosen.name }
             target = chosen.peripheral
