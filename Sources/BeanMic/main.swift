@@ -130,7 +130,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             case let (.failed(msg), _):
                 statusTitle = "连接失败：\(msg.prefix(36))"
             case (.idle, _):
-                statusTitle = "初始化中…"
+                statusTitle = controller.follow?.hostReleased == true ? "已让出录音豆 · 等待交还" : "初始化中…"
             }
         }
         let statusEntry = NSMenuItem(title: statusTitle, action: nil, keyEquivalent: "")
@@ -246,7 +246,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             diagnostic.submenu = details
             var lines = [
                 "角色：" + label,
-                "连接：" + (controller.follow?.connected == true ? "已连接" : "未连接"),
+                "主机与接收端：" + (controller.follow?.connected == true ? "已连接" : "未连接"),
                 "统一接管：" + (current != .legacy && controller.tapEnabled ? "开启" : "关闭"),
                 "微信麦克风：" + (WeTypeShortcut.isListening.map { $0 ? "使用中" : "空闲" } ?? "状态未知"),
                 "本机录音豆：" + (controller.receiverOnly ? "由主机管理" : isStreaming ? "录音中" : "未开流"),
@@ -300,7 +300,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
         let reconnectItem = NSMenuItem(title: "重新连接", action: #selector(reconnect), keyEquivalent: "r")
         reconnectItem.target = self
-        if !controller.receiverOnly { menu.addItem(reconnectItem) }
+        if !controller.receiverOnly && controller.follow?.hostReleased != true { menu.addItem(reconnectItem) }
 
         let logItem = NSMenuItem(title: "查看日志", action: #selector(openLog), keyEquivalent: "l")
         logItem.target = self

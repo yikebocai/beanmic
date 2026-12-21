@@ -39,3 +39,60 @@ enum DirectRecorder {
         return candidates.count == 1 ? candidates.first : nil
     }
 }
+
+/// Reported over the paired connection. A network-only receiver cannot take BLE.
+enum ReceiverMode: UInt8 { case networkOnly, smart, direct }
+
+/// Losing the laptop alone must never disable a functioning desktop microphone.
+struct HostHandoff {
+    private(set) var released = false
+    private var peer: ReceiverMode?
+    private var lostSmartPeer: TimeInterval?
+    private var offlineSince: TimeInterval?
+    private var recoveredSince: TimeInterval?
+
+    mutating func report(_ mode: ReceiverMode) {
+        peer = mode
+        lostSmartPeer = nil
+        offlineSince = nil
+    }
+
+    mutating func disconnect(now: TimeInterval) {
+        lostSmartPeer = peer == .smart || peer == .direct ? now : nil
+        peer = nil
+        offlineSince = nil
+        recoveredSince = nil
+    }
+
+    mutating func update(connected: Bool, networkAvailable: Bool, busy: Bool,
+                         now: TimeInterval) -> Bool? {
+        if released {
+            guard connected || networkAvailable else { recoveredSince = nil; return nil }
+            // Wait for a confirmed return even if the receiver stays busy for hours.
+            // Allow standalone use again if only the host's network came back.
+            if connected {
+                recoveredSince = nil
+                guard peer == .smart || peer == .networkOnly else { return nil }
+            } else {
+                guard let recoveredSince else { recoveredSince = now; return nil }
+                guard now - recoveredSince >= 12 else { return nil }
+            }
+            released = false
+            recoveredSince = nil
+            lostSmartPeer = nil
+            return true
+        }
+        guard !connected, !networkAvailable, let lostSmartPeer else {
+            offlineSince = nil
+            return nil
+        }
+        if offlineSince == nil {
+            guard now - lostSmartPeer <= 10 else { return nil }
+            offlineSince = now
+        }
+        guard let offlineSince, now - offlineSince >= 6, !busy else { return nil }
+        released = true
+        self.offlineSince = nil
+        return false
+    }
+}

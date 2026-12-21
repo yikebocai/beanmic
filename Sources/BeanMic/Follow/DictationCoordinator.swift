@@ -53,7 +53,7 @@ final class DictationCoordinator {
     var peerStatus: String {
         if !online { return "离线" }
         guard let peerPreset else { return "未协商 · 请两端升级并开启接管" }
-        return "1.3.0 · v2 · " + (compatible ? "兼容" : peerPreset == 0 ? "对端未开启" : "内部键冲突")
+        return "1.3.x · v2 · " + (compatible ? "兼容" : peerPreset == 0 ? "对端未开启" : "内部键冲突")
     }
     var expected: String {
         guard leader else { return "由主机决定" }
@@ -95,7 +95,7 @@ final class DictationCoordinator {
         peer = nil
         lastGrant = 0
         lastRequest = 0
-        pending = nil
+        if !direct { pending = nil }
         if !direct && (owner == .receiver || role == .receiver) {
             interrupt()
             cooldown = clock() + 3

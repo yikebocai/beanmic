@@ -61,6 +61,7 @@ enum TurnResult: UInt8 { case listening = 1, ended, failed }
 enum TurnPacket: Equatable {
     case hello(UInt8) // 1.3.0, local preset identifier, never a key to execute
     case presence(Presence)
+    case bluetooth(ReceiverMode)
     case state(UInt64, Owner?)
     case request(UInt64, UInt64) // receiver request sequence, last seen host revision
     case grant(UInt64), finish(UInt64), space(UInt64)
@@ -70,6 +71,7 @@ enum TurnPacket: Equatable {
         func bytes<T: FixedWidthInteger>(_ n: T) -> Data { withUnsafeBytes(of: n.bigEndian) { Data($0) } }
         switch self {
         case .hello(let code): return Data([10,2,1,3,0,code])
+        case .bluetooth(let mode): return Data([18,mode.rawValue])
         case .presence(let p):
             let flags: UInt8 = (p.focus ? 1 : 0) | (p.ready ? 2 : 0) | (p.listening ? 4 : 0)
             return Data([11,flags]) + bytes(p.idle) + bytes(p.click)
@@ -90,6 +92,9 @@ enum TurnPacket: Equatable {
         }
         switch (role,b.first,b.count) {
         case (_,10,6) where b[1...4].elementsEqual([2,1,3,0]) && InternalTrigger(rawValue: b[5]) != nil: self = .hello(b[5])
+        case (.host,18,2):
+            guard let mode = ReceiverMode(rawValue: b[1]) else { return nil }
+            self = .bluetooth(mode)
         case (.host,11,10) where b[1] < 8:
             self = .presence(Presence(idle: UInt32(number(2,4)), click: UInt32(number(6,4)),
                 focus: b[1]&1 != 0, ready: b[1]&2 != 0, listening: b[1]&4 != 0))

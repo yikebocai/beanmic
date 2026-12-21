@@ -158,6 +158,11 @@ final class BeanController {
             guard let self else { return false }
             return self.busy || self.pendingCleanup > 0
         }
+        follow?.canYieldBluetooth = { [weak self] in
+            guard let self else { return false }
+            return self.pendingCleanup == 0 && self.streamPhase != .startingByKeyboard &&
+                self.streamPhase != .stopping && WeTypeShortcut.isListening == false
+        }
         follow?.onBluetoothChange = { [weak self] enabled in
             guard let self, !self.stopped else { return }
             if enabled { self.startBluetooth() } else { self.releaseBluetooth() }

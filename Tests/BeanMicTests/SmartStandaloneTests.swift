@@ -62,3 +62,42 @@ import Testing
     try config.save(to: file)
     #expect(!FollowConfig.load(from: file).smartStandalone)
 }
+
+@Test func hostYieldsOnlyAfterLocalOutageAndDefersDuringDictation() {
+    for mode in [ReceiverMode.networkOnly, .smart, .direct] {
+        var host = HostHandoff()
+        host.report(mode)
+        host.disconnect(now: 1)
+        #expect(host.update(connected: false, networkAvailable: true, busy: false, now: 2) == nil)
+        #expect(host.update(connected: false, networkAvailable: false, busy: false, now: 3) == nil)
+        #expect(host.update(connected: false, networkAvailable: false, busy: false, now: 8) == nil)
+        #expect(host.update(connected: false, networkAvailable: false, busy: true, now: 12) == nil)
+        let release = host.update(connected: false, networkAvailable: false, busy: false, now: 14)
+        if mode == .networkOnly { #expect(release == nil); continue }
+        #expect(release == false)
+        #expect(host.update(connected: false, networkAvailable: false, busy: false, now: 20) == nil)
+        host.report(.direct)
+        #expect(host.update(connected: true, networkAvailable: true, busy: false, now: 24) == nil)
+        #expect(host.update(connected: true, networkAvailable: true, busy: false, now: 54) == nil)
+        host.report(.smart)
+        #expect(host.update(connected: true, networkAvailable: true, busy: false, now: 55) == true)
+        #expect(host.update(connected: true, networkAvailable: true, busy: false, now: 56) == nil)
+    }
+}
+
+@Test func hostKeepsBluetoothOnFlapsOrWhenLaptopLeavesAlone() {
+    var host = HostHandoff()
+    host.report(.smart)
+    host.disconnect(now: 1)
+    #expect(host.update(connected: false, networkAvailable: false, busy: false, now: 2) == nil)
+    #expect(host.update(connected: false, networkAvailable: true, busy: false, now: 6) == nil)
+    #expect(host.update(connected: false, networkAvailable: true, busy: false, now: 20) == nil)
+    #expect(host.update(connected: false, networkAvailable: false, busy: false, now: 21) == nil)
+    #expect(host.update(connected: false, networkAvailable: false, busy: false, now: 40) == nil)
+    host.report(.smart)
+    host.disconnect(now: 41)
+    #expect(host.update(connected: false, networkAvailable: false, busy: false, now: 42) == nil)
+    #expect(host.update(connected: false, networkAvailable: false, busy: false, now: 48) == false)
+    #expect(host.update(connected: false, networkAvailable: true, busy: false, now: 49) == nil)
+    #expect(host.update(connected: false, networkAvailable: true, busy: false, now: 61) == true)
+}

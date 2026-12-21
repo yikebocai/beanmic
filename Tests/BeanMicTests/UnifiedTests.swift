@@ -9,7 +9,8 @@ private func ready(_ click: UInt32, _ focused: Bool = true, mic: Bool = false) -
 }
 
 @Test func turnWireRolesAndValidation() {
-    let requests: [TurnPacket] = [.presence(ready(123)), .request(42,91), .space(75), .result(21,.failed)]
+    let requests: [TurnPacket] = [.presence(ready(123)), .request(42,91), .space(75), .result(21,.failed),
+                                  .bluetooth(.networkOnly), .bluetooth(.smart), .bluetooth(.direct)]
     let replies: [TurnPacket] = [.state(5,.host),.state(4,nil),.finish(88),.grant(UInt64.max)]
     for packet in requests + replies {
         let role: FollowRole = requests.contains(packet) ? .host : .receiver
@@ -20,6 +21,7 @@ private func ready(_ click: UInt32, _ focused: Bool = true, mic: Bool = false) -
         #expect(FollowPacket(payload:payload + Data([0]),for:role) == nil)
     }
     #expect(TurnPacket(Data([10,2,1,3,0,99]),role:.host) == nil)
+    #expect(TurnPacket(Data([18,3]),role:.host) == nil)
     #expect(TurnPacket(Data([17,0])+Data(repeating:0,count:8),role:.host) == nil)
 }
 
