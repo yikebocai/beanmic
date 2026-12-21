@@ -31,10 +31,14 @@ struct WeTypeShortcut {
         _ = post()
     }
 
+    mutating func observeListening(_ active: Bool) {
+        startedHere = active
+    }
+
     private static let bundleID = "com.tencent.inputmethod.wetype"
 
     // 只查询微信输入法是否正在使用麦克风，不读取它的音频或文本。
-    private static var isListening: Bool? {
+    static var isListening: Bool? {
         guard #available(macOS 14.2, *) else { return nil }
         let apps = NSRunningApplication.runningApplications(withBundleIdentifier: bundleID)
         guard !apps.isEmpty else { return false }

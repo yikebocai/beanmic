@@ -29,6 +29,13 @@ struct FollowRouter {
         target = preferred(local: local, now: now)
     }
 
+    // A reconnect may restore the local audio bridge, but must never start
+    // dictation or silently transfer a lost remote session to this Mac.
+    mutating func restoreAudio(unlocked: Bool) {
+        guard target == .idle else { return }
+        target = unlocked ? .local : .interrupted
+    }
+
     mutating func disconnected() {
         remoteSample = nil
         if target == .remote { target = .interrupted }
@@ -47,11 +54,27 @@ enum MacActivity {
         return CGDisplayIsAsleep(CGMainDisplayID()) == 0
     }
 
-    static var idle: UInt32 {
+    // Universal Control can leave the hardware mouse active on the source Mac.
+    // Count actual pointer movement in this login session instead.
+    @MainActor private static var lastPoint: NSPoint?
+    @MainActor private static var movedAt: TimeInterval?
+    @MainActor static func samplePointer() {
+        let point = NSEvent.mouseLocation
+        let now = ProcessInfo.processInfo.systemUptime
+        if let lastPoint, lastPoint != point { movedAt = now }
+        lastPoint = point
+    }
+
+    @MainActor static var idle: UInt32 {
         guard unlocked else { return .max }
         let kinds: [CGEventType] = [.keyDown, .leftMouseDown, .rightMouseDown, .otherMouseDown,
-                                   .mouseMoved, .leftMouseDragged, .rightMouseDragged, .scrollWheel]
-        let seconds = kinds.map { CGEventSource.secondsSinceLastEventType(.hidSystemState, eventType: $0) }.min() ?? .infinity
+                                   .leftMouseDragged, .rightMouseDragged, .scrollWheel]
+        let now = ProcessInfo.processInfo.systemUptime
+        let pointerIdle = movedAt.map { now - $0 } ??
+            CGEventSource.secondsSinceLastEventType(.combinedSessionState, eventType: .mouseMoved)
+        let seconds = min(pointerIdle, kinds.map {
+            CGEventSource.secondsSinceLastEventType(.combinedSessionState, eventType: $0)
+        }.min() ?? .infinity)
         guard seconds.isFinite, seconds >= 0 else { return .max }
         return UInt32(min(seconds * 1000, Double(UInt32.max - 1)))
     }

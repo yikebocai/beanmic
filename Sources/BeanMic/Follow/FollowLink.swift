@@ -15,6 +15,7 @@ final class FollowLink {
     private var connection: NWConnection?
     private var timer: DispatchSourceTimer?
     private var endpoint: NWEndpoint?
+    private(set) var supportsDictation = false
     private var nextAttempt = Date.distantPast
     private var expires = Date.distantPast
     private var queued = 0
@@ -36,7 +37,7 @@ final class FollowLink {
     func start() {
         guard timer == nil, role != .standalone else { return }
         let timer = DispatchSource.makeTimerSource(queue: .main)
-        timer.schedule(deadline: .now(), repeating: .milliseconds(250), leeway: .milliseconds(25))
+        timer.schedule(deadline: .now(), repeating: .milliseconds(100), leeway: .milliseconds(10))
         timer.setEventHandler { [weak self] in self?.tick() }
         self.timer = timer
         timer.resume()
@@ -56,7 +57,10 @@ final class FollowLink {
     private func tick() {
         if connection != nil {
             if Date() > expires { disconnect(); return }
-            if ready { send(role == .host ? .heartbeat : .activity(activity())) }
+            if ready {
+                MacActivity.samplePointer()
+                send(role == .host ? .heartbeat : .activity(activity()))
+            }
         }
         guard Date() >= nextAttempt else { return }
         if role == .host && listener == nil { advertise() }
@@ -72,7 +76,7 @@ final class FollowLink {
         do {
             let server = try NWListener(using: key.parameters())
             listener = server
-            server.service = NWListener.Service(name: key.service, type: Self.serviceType)
+            server.service = NWListener.Service(name: key.service, type: Self.serviceType, txtRecord: NWTXTRecord(["dictation": "1"]))
             server.stateUpdateHandler = { [weak self, weak server] state in
                 MainActor.assumeIsolated {
                     guard let self, let server, self.listener === server else { return }
@@ -105,7 +109,7 @@ final class FollowLink {
     }
 
     private func discover() {
-        let scanner = NWBrowser(for: .bonjour(type: Self.serviceType, domain: "local."), using: .tcp)
+        let scanner = NWBrowser(for: .bonjourWithTXTRecord(type: Self.serviceType, domain: "local."), using: .tcp)
         browser = scanner
         scanner.stateUpdateHandler = { [weak self, weak scanner] state in
             MainActor.assumeIsolated {
@@ -126,10 +130,16 @@ final class FollowLink {
         scanner.browseResultsChangedHandler = { [weak self, weak scanner] results, _ in
             MainActor.assumeIsolated {
                 guard let self, let scanner, self.browser === scanner else { return }
-                self.endpoint = results.first {
+                let match = results.first {
                     guard case .service(let name, _, _, _) = $0.endpoint else { return false }
                     return name == self.key.service
-                }?.endpoint
+                }
+                self.endpoint = match?.endpoint
+                if case .bonjour(let txt) = match?.metadata {
+                    self.supportsDictation = txt.dictionary["dictation"] == "1"
+                } else {
+                    self.supportsDictation = false
+                }
             }
         }
         scanner.start(queue: .main)

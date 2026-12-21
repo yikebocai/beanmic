@@ -8,7 +8,7 @@
 
 Click a text field on your Mac mini or MacBook, wait about half a second, then **press the recorder button once to start dictation and again to finish**. WeType inserts the text into the focused field. BeanMic never presses Return.
 
-At the start of each recording, BeanMic selects the Mac with the most recent keyboard, mouse or trackpad activity. The selection stays fixed until you finish. Double-tapping the top of the recorder marks a highlight. Switching Macs requires no extra button press.
+At the start of each dictation, BeanMic selects the Mac with the most recent keyboard, mouse or trackpad activity. The selection stays fixed until you finish. Double-tapping the top of the recorder marks a highlight. Switching Macs requires no extra button press.
 
 | Scenario | What happens |
 | --- | --- |
@@ -24,7 +24,11 @@ At the start of each recording, BeanMic selects the Mac with the most recent key
 3. **MacBook** — Choose **设为接收端** and enter the code. New receivers have Smart Standalone checked by default. Existing receivers can enable **智能独立模式** under **自动跟随**.
 4. Allow Local Network and Accessibility access for BeanMic and microphone access for WeType on both Macs. Allow Bluetooth on the host and on any MacBook using Smart Standalone. Confirm the recorder when prompted on first direct use and wait for **已连接**.
 
-> **Microphone unavailable after an upgrade?** If the menu shows **已接管旧录音**, press once to end the previous recording, wait two seconds, then press again to start dictation. See the [pairing and troubleshooting guide in Chinese](docs/auto-follow.zh-CN.md).
+### Multiple dictations in one recording (1.2.1)
+
+Update both Macs and use WeType in toggle mode. On macOS 14.2 or later with Accessibility enabled, press a letter, digit, punctuation key or Space to finish dictation. BeanMic consumes that press and WeType inserts the text. **The recorder keeps recording** until you stop it with the hardware button.
+
+For the next sentence, click a text field on the desired Mac, wait about half a second and tap **Left Option + Left Command**. Reconnecting to an ongoing recording restores local audio and preserves the file without opening WeType. See the [Chinese pairing guide](docs/auto-follow.zh-CN.md).
 
 ## Why BeanMic?
 

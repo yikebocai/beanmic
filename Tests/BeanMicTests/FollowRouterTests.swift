@@ -77,3 +77,25 @@ import Testing
     try FollowConfig.off.save(to: file)
     #expect(!FileManager.default.fileExists(atPath: file.path))
 }
+
+@Test func dictationReportRequiresReceiverToHostDirectionAndABoolean() {
+    for active in [false, true] {
+        let packet = FollowPacket.dictation(active)
+        let payload = packet.wire.dropFirst(2)
+        #expect(FollowPacket(payload: payload, for: .host) == packet)
+        #expect(FollowPacket(payload: payload, for: .receiver) == nil)
+    }
+    for malformed in [[6], [6, 2], [6, 1, 0]] as [[UInt8]] {
+        #expect(FollowPacket(payload: Data(malformed), for: .host) == nil)
+    }
+}
+
+@Test func reattachDoesNotRedirectLostRemoteAudioToLocalInput() {
+    var router = FollowRouter()
+    router.report(0, now: 0)
+    router.begin(local: 1500, now: 0.1)
+    #expect(router.target == .remote)
+    router.disconnected()
+    router.restoreAudio(unlocked: true)
+    #expect(router.target == .interrupted)
+}

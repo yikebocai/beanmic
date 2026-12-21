@@ -107,6 +107,8 @@ final class BeanController {
     private let audio = AudioBridge(targetName: "BlackHole 2ch")
     private let hotkey = HotkeyManager()
     private var weType = WeTypeShortcut()
+    private let dictationKeys = DictationKeys()
+    private var attachedRecording = false
     private var stream: RealtimeStream?
     private var connectTask: Task<Void, Never>?
 
@@ -158,6 +160,14 @@ final class BeanController {
             guard let self, !self.stopped else { return }
             if enabled { self.startBluetooth() } else { self.releaseBluetooth() }
         }
+        dictationKeys.preferRemote = { [weak self] in self?.follow?.prefersRemote == true }
+        dictationKeys.onRemoteShortcut = { [weak self] in self?.follow?.remoteShortcut() }
+        dictationKeys.onListening = { [weak self] active, manual in
+            guard let self else { return }
+            if !active || (manual && self.stream != nil) { self.weType.observeListening(active) }
+            self.follow?.listeningChanged(active, manual: manual)
+        }
+        updateFnWatcher()
         follow?.start()
         if !receiverOnly { startBluetooth() }
     }
@@ -209,6 +219,7 @@ final class BeanController {
         guard !stopped else { return }
         stopped = true
         onChange = nil
+        dictationKeys.stop()
         follow?.stop()
         releaseBluetooth()
         audio.stop()
@@ -261,6 +272,11 @@ final class BeanController {
     }
 
     private func updateFnWatcher() {
+        if !stopped && shortcutMode == .weType && HotkeyManager.isAccessibilityTrusted {
+            dictationKeys.start()
+        } else {
+            dictationKeys.stop()
+        }
         if shortcutMode.supportsFnSync && syncKeyboardFn && HotkeyManager.isAccessibilityTrusted {
             hotkey.startFnWatcher()
         } else {
@@ -467,6 +483,7 @@ final class BeanController {
             Log.write("检测到录音豆已在录音状态，自动接管实时音频流…")
             if let newest = try? await s.listFiles().first?.id {
                 try Task.checkCancellation()
+                guard session === s, streamPhase == .idle else { return }
                 openLiveAudio(fileId: newest, byKeyboard: false)
             } else {
                 Log.write("自动接管失败：未读取到最新文件 id")
@@ -504,8 +521,10 @@ final class BeanController {
 
     private func interruptFollow() {
         streamGeneration += 1
+        notifiedFileIds.removeAll()
+        sessionStartedAt = nil
         if follow != nil {
-            follow?.interruptStream()
+            follow?.detachBluetooth()
             weType.finish()
         }
     }
@@ -647,6 +666,11 @@ final class BeanController {
         if sessionStartedAt == nil { sessionStartedAt = Date() }
 
         let freshStart = streamPhase == .startingByKeyboard || fromButton
+        if freshStart { attachedRecording = false }
+        else if streamPhase == .idle {
+            attachedRecording = true
+            notifiedFileIds.removeAll()
+        }
         streamGeneration += 1
         let generation = streamGeneration
         let following = follow != nil
@@ -672,11 +696,7 @@ final class BeanController {
                         guard let self, generation == self.streamGeneration else { return }
                         var peak = localPeak
                         if let follow = self.follow {
-                            switch follow.target {
-                            case .remote: follow.forward(frame)
-                            case .local: peak = audioRef.feed(pcm)
-                            case .idle, .interrupted: break
-                            }
+                            peak = follow.deliver(frame, pcm: pcm)
                         }
                         self.lastAudioFrameAt = now
                         if self.streamStalled { self.streamStalled = false }
@@ -693,6 +713,7 @@ final class BeanController {
             )
             stream = st
             if freshStart { follow?.begin() }
+            else { follow?.restoreAudio() }
             streamPhase = .streaming(fileId: fileId, byKeyboard: byKeyboard)
             // 断线续接和看门狗重启只恢复音频，不能再次切换听写。
             if freshStart && shortcutMode == .weType {
@@ -860,7 +881,7 @@ final class BeanController {
             return
         }
         let duration = sessionStartedAt.map { Date().timeIntervalSince($0) } ?? 0
-        let provenNew = notifiedFileIds.contains(fileId)
+        let provenNew = !attachedRecording && notifiedFileIds.contains(fileId)
         streamPhase = .stopping
 
         Task { @MainActor [weak self] in
@@ -872,7 +893,7 @@ final class BeanController {
             self.streamGeneration += 1
             // Keep the original if forwarding was interrupted or this recording was
             // already in progress when the host attached.
-            let routed = self.follow.map { $0.target == .local || $0.target == .remote } ?? true
+            let routed = self.follow.map { !$0.preserveRecording && $0.target != .interrupted } ?? true
             self.follow?.end()
             if self.shortcutMode == .weType {
                 self.weType.finish()

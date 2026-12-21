@@ -113,7 +113,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
                 statusTitle = "音频流中断，正在自动恢复…"
             case (_, .streaming):
                 if let follow = controller.follow {
-                    statusTitle = follow.target == .idle ? "已接管旧录音，请先停止再开始输入" : follow.status
+                    statusTitle = follow.target == .idle ? "录音豆收音中 · 等待下一次听写" : follow.status
                 } else {
                     statusTitle = "正在收音 · BlackHole 2ch"
                 }

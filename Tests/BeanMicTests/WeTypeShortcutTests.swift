@@ -51,3 +51,48 @@ import IOKit.hidsystem
     denied.finish()
     #expect(count == 2)
 }
+
+@Test func swallowOnlyFirstOrdinaryKeyAndItsRepeats() {
+    var keys = DictationGesture()
+    func press(_ key: Int, flags: CGEventFlags = [], active: Bool = true, repeated: Bool = false) -> DictationGesture.Action {
+        keys.handle(.keyDown, key: CGKeyCode(key), flags: flags, repeatKey: repeated,
+                    listening: active, preferRemote: { false })
+    }
+    #expect(press(kVK_ANSI_A, active: false) == .pass)
+    #expect(press(kVK_ANSI_A, flags: .maskCommand) == .pass)
+    #expect(press(kVK_ANSI_A, repeated: true) == .pass)
+    for code in [kVK_Return, kVK_Escape, kVK_Tab, kVK_Delete, kVK_LeftArrow, kVK_F1] {
+        #expect(press(code) == .pass)
+    }
+    #expect(press(kVK_Space) == .commit)
+    #expect(press(kVK_Space, repeated: true) == .suppress)
+    #expect(press(kVK_ANSI_B) == .pass)
+    keys.ended()
+    #expect(press(kVK_Space, active: false, repeated: true) == .suppress)
+    #expect(keys.handle(.keyUp, key: CGKeyCode(kVK_Space), flags: [], repeatKey: false,
+                        listening: false, preferRemote: { false }) == .suppress)
+    #expect(press(kVK_ANSI_B) == .commit)
+}
+
+@Test func universalControlChordIsRoutedOnceAndShortcutsArePreserved() {
+    for remote in [false, true] {
+        var keys = DictationGesture()
+        func step(_ key: Int, _ flags: CGEventFlags, _ type: CGEventType = .flagsChanged) -> DictationGesture.Action {
+            keys.handle(type, key: CGKeyCode(key), flags: flags, repeatKey: false,
+                        listening: false, preferRemote: { remote })
+        }
+        #expect(step(kVK_Command, .maskCommand) == .pass)
+        #expect(step(kVK_Option, [.maskCommand, .maskAlternate]) == (remote ? .suppress : .pass))
+        #expect(step(kVK_Option, .maskCommand) == .pass)
+        #expect(step(kVK_Command, []) == (remote ? .remote : .local))
+        #expect(step(kVK_Option, .maskAlternate) == .pass)
+        _ = step(kVK_Command, [.maskCommand, .maskAlternate])
+        #expect(step(kVK_ANSI_I, [.maskCommand, .maskAlternate], .keyDown) == .pass)
+        #expect(step(kVK_Command, .maskAlternate) == .pass)
+        #expect(step(kVK_Option, []) == .pass)
+        #expect(step(kVK_RightOption, .maskAlternate) == .pass)
+        #expect(step(kVK_Command, [.maskCommand, .maskAlternate]) == .pass)
+        #expect(step(kVK_Command, .maskAlternate) == .pass)
+        #expect(step(kVK_RightOption, []) == .pass)
+    }
+}

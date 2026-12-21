@@ -20,11 +20,15 @@ extension AudioBridge: FollowAudioOutput {}
 final class FollowSession {
     let config: FollowConfig
     private let audio: FollowAudioOutput
-    private let readIdle: () -> UInt32
+    private let readIdle: @MainActor () -> UInt32
     private let canTrigger: () -> Bool
     private var lastStatus = ""
     private let network: FollowLink
     private var router = FollowRouter()
+    private var sourceOpen = false
+    private var manualReceiverActive = false
+    private var routeRevision = 0
+    private(set) var preserveRecording = false
     private var decoder: OpusDecoder?
     private var weType: WeTypeShortcut
     private var generation = 0
@@ -80,7 +84,7 @@ final class FollowSession {
     }
 
     init?(config: FollowConfig, audio: FollowAudioOutput,
-          readIdle: @escaping () -> UInt32 = { MacActivity.idle },
+          readIdle: @escaping @MainActor () -> UInt32 = { MacActivity.idle },
           canTrigger: @escaping () -> Bool = {
               HotkeyManager.isAccessibilityTrusted &&
                   !NSRunningApplication.runningApplications(withBundleIdentifier: "com.tencent.inputmethod.wetype").isEmpty
@@ -104,7 +108,10 @@ final class FollowSession {
         }
         network.onDisconnect = { [weak self] in
             guard let self else { return }
+            self.manualReceiverActive = false
             self.handoff.observe(connected: false, now: self.now)
+            if self.target == .remote { self.preserveRecording = true }
+            self.routeRevision += 1
             self.router.disconnected()
             self.finishReceiving()
             self.onChange?()
@@ -187,10 +194,92 @@ final class FollowSession {
     }
 
     func begin() {
-        guard target == .idle else { return }
+        guard !sourceOpen else { return }
+        sourceOpen = true
+        preserveRecording = false
+        router.end()
         router.begin(local: readIdle(), now: now)
         if target == .remote { network.send(.start) }
         onChange?()
+    }
+
+    func restoreAudio() {
+        guard !sourceOpen else { return } // watchdog restart keeps the current route
+        sourceOpen = true
+        preserveRecording = true
+        router.restoreAudio(unlocked: !sleeping && readIdle() != .max)
+        onChange?()
+    }
+
+    var prefersRemote: Bool {
+        config.role == .host && connected && router.preferred(local: readIdle(), now: now) == .remote
+    }
+
+    // Physical modifiers may reach both Macs via Universal Control. Give
+    // the receiver's native shortcut a chance to acknowledge the same press.
+    func remoteShortcut() {
+        guard sourceOpen, prefersRemote else { return }
+        let revision = routeRevision
+        Task { @MainActor [weak self] in
+            try? await Task.sleep(for: .milliseconds(260))
+            guard let self, self.routeRevision == revision, self.sourceOpen, self.prefersRemote else { return }
+            if self.target == .remote {
+                self.pauseRemote()
+            } else {
+                self.routeRemote()
+            }
+        }
+    }
+
+    private func pauseRemote() {
+        guard target == .remote else { return }
+        routeRevision += 1
+        router.end()
+        network.send(.stop)
+        onChange?()
+    }
+
+    private func routeRemote() {
+        guard sourceOpen, !sleeping, connected, config.role == .host,
+              router.preferred(local: .max, now: now) == .remote else { return }
+        routeRevision += 1
+        guard target != .remote else { return }
+        if target == .local { onLocalInterrupt?() }
+        audio.clearBuffer()
+        router.end()
+        router.begin(local: .max, now: now)
+        network.send(.start)
+        onChange?()
+    }
+
+    func listeningChanged(_ active: Bool, manual: Bool) {
+        guard !sleeping else { return }
+        if config.role == .receiver && !direct {
+            guard receiving || manual || manualReceiverActive else { return }
+            manualReceiverActive = active && manual
+            if receiving { weType.observeListening(active) }
+            if network.supportsDictation && (!active || (manual && activity != .max)) {
+                network.send(.dictation(active))
+            }
+        } else if active && manual && sourceOpen && readIdle() != .max {
+            routeRevision += 1
+            if target == .remote { pauseRemote() }
+            if target != .local {
+                audio.clearBuffer()
+                router.end()
+                router.restoreAudio(unlocked: true)
+                onChange?()
+            }
+        }
+    }
+
+    func deliver(_ frame: [UInt8], pcm: AVAudioPCMBuffer) -> Float {
+        switch target {
+        case .local: return audio.feed(pcm, gain: 2.0)
+        case .remote: forward(frame)
+        case .idle, .interrupted: break
+        }
+        return 0
     }
 
     func forward(_ frame: [UInt8]) {
@@ -199,23 +288,36 @@ final class FollowSession {
     }
 
     func end() {
+        sourceOpen = false
+        routeRevision += 1
         if target == .remote { network.send(.stop) }
         router.end()
         onChange?()
     }
 
     func interruptStream() {
+        preserveRecording = true
+        routeRevision += 1
         if target == .remote { network.send(.stop) }
         router.interrupt()
         onChange?()
     }
 
+    func detachBluetooth() {
+        sourceOpen = false
+        if target == .local { end() }
+        else { interruptStream() }
+    }
+
     private func interruptLocal() {
+        manualReceiverActive = false
         if receiving {
             network.send(.activity(.max))
             finishReceiving()
         }
         if target == .local {
+            preserveRecording = true
+            routeRevision += 1
             router.interrupt()
             onLocalInterrupt?()
             onChange?()
@@ -228,6 +330,9 @@ final class FollowSession {
             router.report(idle, now: now)
             if idle == .max && target == .remote { interruptStream() }
             refreshStatus()
+        case .dictation(let active):
+            if active { routeRemote() }
+            else { pauseRemote() }
         case .start:
             guard activity != .max, decoder == nil, let newDecoder = try? OpusDecoder() else {
                 network.send(.activity(.max))
@@ -237,7 +342,8 @@ final class FollowSession {
             generation += 1
             decoder = newDecoder
             audio.clearBuffer()
-            weType.start()
+            if manualReceiverActive { weType.observeListening(true) }
+            else { weType.start() }
             onChange?()
         case .opus(let data):
             guard let decoder, let pcm = try? decoder.decode(Array(data)) else { return }

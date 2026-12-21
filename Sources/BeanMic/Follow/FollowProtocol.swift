@@ -66,6 +66,7 @@ enum FollowPacket: Equatable {
     case heartbeat
     case activity(UInt32) // milliseconds idle, .max if locked or unavailable
     case start, stop
+    case dictation(Bool) // receiver WeType state, only to an advertising host
     case opus(Data)
 
     static let maxPayload = 1276
@@ -77,6 +78,7 @@ enum FollowPacket: Equatable {
         case .activity(let value): body = Data([2]) + withUnsafeBytes(of: value.bigEndian) { Data($0) }
         case .start: body = Data([3])
         case .stop: body = Data([4])
+        case .dictation(let active): body = Data([6, active ? 1 : 0])
         case .opus(let bytes): body = Data([5]) + bytes
         }
         return withUnsafeBytes(of: UInt16(body.count).bigEndian) { Data($0) } + body
@@ -86,6 +88,7 @@ enum FollowPacket: Equatable {
         switch (role, payload.first, payload.count) {
         case (.receiver, 1, 1): self = .heartbeat
         case (.host, 2, 5): self = .activity(payload.dropFirst().reduce(UInt32(0)) { ($0 << 8) | UInt32($1) })
+        case (.host, 6, 2) where payload.last! <= 1: self = .dictation(payload.last == 1)
         case (.receiver, 3, 1): self = .start
         case (.receiver, 4, 1): self = .stop
         case (.receiver, 5, 2...Self.maxPayload): self = .opus(Data(payload.dropFirst()))

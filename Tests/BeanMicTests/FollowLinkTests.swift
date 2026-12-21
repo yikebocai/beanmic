@@ -196,3 +196,78 @@ private final class SampleSink: FollowAudioOutput {
     #expect(receiver.config.key == key)
     #expect(shortcuts == 0)
 }
+
+@Test @MainActor func reattachDeliversRealSamplesWithoutANewDictation() throws {
+    var idle: UInt32 = 0
+    let sink = SampleSink()
+    let session = try #require(FollowSession(config: .init(role: .host, key: PairingKey()), audio: sink,
+        readIdle: { idle }, canTrigger: { true }))
+    let format = try #require(AVAudioFormat(standardFormatWithSampleRate: 48000, channels: 1))
+    let pcm = try #require(AVAudioPCMBuffer(pcmFormat: format, frameCapacity: 960))
+    pcm.frameLength = 960
+    session.restoreAudio()
+    #expect(session.target == .local)
+    #expect(session.preserveRecording)
+    _ = session.deliver([], pcm: pcm)
+    #expect(sink.samples == 960)
+    session.detachBluetooth()
+    session.restoreAudio()
+    _ = session.deliver([], pcm: pcm)
+    #expect(sink.samples == 1920)
+    session.detachBluetooth()
+    idle = .max
+    session.restoreAudio()
+    #expect(session.target == .interrupted)
+    idle = 1
+    session.restoreAudio() // watchdog cannot undo privacy interruption
+    _ = session.deliver([], pcm: pcm)
+    #expect(sink.samples == 1920)
+    session.listeningChanged(true, manual: true)
+    _ = session.deliver([], pcm: pcm)
+    #expect(sink.samples == 2880)
+    session.end()
+    session.begin()
+    #expect(!session.preserveRecording)
+}
+
+@Test(.enabled(if: ProcessInfo.processInfo.environment["BEANMIC_TEST_BONJOUR"] == "1"))
+@MainActor func independentDictationsWithinOneRecorderStream() async throws {
+    let key = PairingKey()
+    var count = 0
+    var listening = true
+    let host = try #require(FollowSession(config: .init(role: .host, key: key), audio: SampleSink(),
+        readIdle: { 5000 }, canTrigger: { true }))
+    let receiver = try #require(FollowSession(config: .init(role: .receiver, key: key), audio: SampleSink(),
+        readIdle: { 10 }, canTrigger: { true },
+        weType: WeTypeShortcut(listening: { listening }, post: { count += 1; return true })))
+    host.start()
+    receiver.start()
+    defer { host.stop(); receiver.stop() }
+    for _ in 0..<120 where !host.prefersRemote { try await Task.sleep(for: .milliseconds(100)) }
+    try #require(host.prefersRemote)
+    receiver.listeningChanged(true, manual: true)
+    try await Task.sleep(for: .milliseconds(150))
+    #expect(host.target == .idle)
+    host.restoreAudio()
+    #expect(host.target == .local)
+    #expect(!receiver.receiving)
+    host.remoteShortcut()
+    receiver.listeningChanged(true, manual: true) // same UC gesture, native WeType started
+    try await Task.sleep(for: .milliseconds(500))
+    try #require(host.target == .remote && receiver.receiving)
+    #expect(count == 0)
+    listening = false
+    receiver.listeningChanged(false, manual: false)
+    try await Task.sleep(for: .milliseconds(450))
+    #expect(host.target == .idle)
+    #expect(!receiver.receiving)
+    #expect(count == 0)
+    host.remoteShortcut() // only host saw the shared keyboard
+    try await Task.sleep(for: .milliseconds(550))
+    #expect(host.target == .remote)
+    #expect(count == 1)
+    host.listeningChanged(true, manual: true)
+    #expect(host.target == .local)
+    #expect(host.preserveRecording)
+    host.end()
+}
