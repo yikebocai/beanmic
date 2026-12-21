@@ -102,7 +102,9 @@ final class BeanController {
     private var streamGeneration = 0
     let follow: FollowSession?
     var receiverOnly: Bool { follow?.config.role == .receiver && follow?.direct != true }
-    var busy: Bool { streamPhase != .idle || follow?.receiving == true }
+    var busy: Bool { streamPhase != .idle || follow?.receiving == true || follow?.turns?.busy == true }
+    var tapEnabled: Bool { dictationKeys.enabled }
+    var bridgeReady: Bool { audio.isRunning }
     private var session: D3200Session?
     private let audio = AudioBridge(targetName: "BlackHole 2ch")
     private let hotkey = HotkeyManager()
@@ -128,7 +130,7 @@ final class BeanController {
     private let lastDeviceURL = Log.dir.appendingPathComponent("last-device.txt")
 
     init(config: FollowConfig = .load()) {
-        follow = FollowSession(config: config, audio: audio)
+        follow = FollowSession(config: config, audio: audio, preset: InternalTrigger.current)
         let savedMode = UserDefaults.standard.string(forKey: "shortcutMode")
         shortcutMode = follow == nil ? (savedMode.flatMap(ShortcutMode.init(rawValue:)) ?? .none) : .weType
         if UserDefaults.standard.object(forKey: "syncKeyboardFn") == nil {
@@ -159,6 +161,20 @@ final class BeanController {
         follow?.onBluetoothChange = { [weak self] enabled in
             guard let self, !self.stopped else { return }
             if enabled { self.startBluetooth() } else { self.releaseBluetooth() }
+        }
+        follow?.tapReady = { [weak self] in self?.tapEnabled == true }
+        if let turns = follow?.turns {
+            dictationKeys.unifiedRequest = { [weak turns] in turns?.request() }
+            dictationKeys.remoteListening = { [weak turns] in turns?.remoteActive == true }
+            dictationKeys.unifiedCommit = { [weak turns] in
+                if turns?.owner != nil { turns?.space() }
+                else if WeTypeShortcut.isListening == true { _ = WeTypeShortcut.commit(plainKeyFlags: []) }
+            }
+        } else if follow == nil && InternalTrigger.current != .legacy {
+            dictationKeys.unifiedRequest = { [weak self] in
+                guard let self, self.stream != nil, MacActivity.unlocked else { return }
+                _ = WeTypeShortcut.commit(plainKeyFlags: [])
+            }
         }
         dictationKeys.preferRemote = { [weak self] in self?.follow?.prefersRemote == true }
         dictationKeys.onRemoteShortcut = { [weak self] in self?.follow?.remoteShortcut() }
@@ -248,7 +264,8 @@ final class BeanController {
 
     func testShortcut() {
         Log.write("用户触发快捷键测试：\(shortcutMode.rawValue)")
-        hotkey.trigger(shortcutMode)
+        if let turns = follow?.turns { turns.request() }
+        else { hotkey.trigger(shortcutMode) }
     }
 
     func refreshPermissions() {
@@ -717,7 +734,7 @@ final class BeanController {
             streamPhase = .streaming(fileId: fileId, byKeyboard: byKeyboard)
             // 断线续接和看门狗重启只恢复音频，不能再次切换听写。
             if freshStart && shortcutMode == .weType {
-                if follow == nil || follow?.target == .local { weType.start() }
+                if follow == nil || (follow?.turns == nil && follow?.target == .local) { weType.start() }
             } else if fromButton {
                 hotkey.trigger(shortcutMode)
             }

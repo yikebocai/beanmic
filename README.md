@@ -4,6 +4,10 @@
 
 [中文说明](README.zh-CN.md)
 
+## 1.3.0 · Universal Control
+
+For coordinated dictation on macOS 14.2+, migrate both Macs using the [setup and validation guide](docs/unified-hotkey.zh-CN.md). Set WeType and BeanMic to Left Control + Left Shift + 9 on the host and Left Control + Left Shift + 8 on the receiver. Use Left Option + Left Command for everyday dictation. The previous WeType binding below is for compatibility mode only.
+
 ## Auto Follow for two Macs
 
 Click a text field on your Mac mini or MacBook, wait about half a second, then **press the recorder button once to start dictation and again to finish**. WeType inserts the text into the focused field. BeanMic never presses Return.

@@ -293,3 +293,54 @@ private final class SampleSink: FollowAudioOutput {
     #expect(host.preserveRecording)
     host.end()
 }
+
+@Test(.enabled(if: ProcessInfo.processInfo.environment["BEANMIC_TEST_BONJOUR"] == "1"))
+@MainActor func v2DualGestureAndAudioOverTLS() async throws {
+    let key = PairingKey()
+    let a = SampleSink(), b = SampleSink()
+    let host = try #require(FollowSession(config:.init(role:.host,key:key), audio:a,
+        readIdle:{ 5000 }, canTrigger:{ true }, preset:.nine))
+    let guest = try #require(FollowSession(config:.init(role:.receiver,key:key), audio:b,
+        readIdle:{ 100 }, canTrigger:{ true }, preset:.eight))
+    let h = try #require(host.turns), g = try #require(guest.turns)
+    var hMic = false, gMic = false, hPosts = 0, gPosts = 0
+    var focus: Owner = .receiver
+    h.local = { Presence(idle:5,click:focus == .host ? 1 : 8000,focus:true,ready:true,listening:hMic) }
+    g.local = { Presence(idle:5,click:focus == .host ? 8000 : 1,focus:true,ready:true,listening:gMic) }
+    h.mic = { hMic }
+    g.mic = { gMic }
+    h.toggle = { hPosts += 1; hMic.toggle(); return true }
+    g.toggle = { gPosts += 1; gMic.toggle(); return true }
+    host.start()
+    guest.start()
+    defer { host.stop(); guest.stop() }
+    for _ in 0..<140 where !h.compatible || !g.compatible { try await Task.sleep(for:.milliseconds(80)) }
+    try #require(h.compatible && g.compatible)
+    host.restoreAudio()
+    let format = try #require(AVAudioFormat(standardFormatWithSampleRate:48000,channels:1))
+    let pcm = try #require(AVAudioPCMBuffer(pcmFormat:format,frameCapacity:960))
+    pcm.frameLength = 960
+    for i in 0..<10 {
+        let useGuest = i.isMultiple(of:2)
+        focus = useGuest ? .receiver : .host
+        let previousA = a.samples, previousB = b.samples
+        if i != 2 { h.request() }
+        g.request()
+        for _ in 0..<80 where h.phase != .active { try await Task.sleep(for:.milliseconds(25)) }
+        try #require(h.phase == .active && h.owner == focus)
+        #expect(gMic == useGuest && hMic != gMic)
+        focus = useGuest ? .host : .receiver
+        _ = host.deliver([0xf8,0xff,0xfe],pcm:pcm)
+        if useGuest {
+            for _ in 0..<40 where b.samples == previousB { try await Task.sleep(for:.milliseconds(20)) }
+            #expect(b.samples > previousB && a.samples == previousA)
+        } else { #expect(a.samples > previousA && b.samples == previousB) }
+        #expect(hPosts + gPosts == 2*i+1)
+        if useGuest { g.space() } else { h.space() }
+        for _ in 0..<80 where h.busy || g.busy { try await Task.sleep(for:.milliseconds(25)) }
+        #expect(!h.busy && !g.busy && !hMic && !gMic)
+        #expect(hPosts + gPosts == 2*i+2)
+        try await Task.sleep(for:.milliseconds(300))
+    }
+    host.end()
+}

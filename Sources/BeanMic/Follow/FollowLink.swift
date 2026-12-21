@@ -15,6 +15,7 @@ final class FollowLink {
     private var connection: NWConnection?
     private var timer: DispatchSourceTimer?
     private var endpoint: NWEndpoint?
+    private(set) var supportsTurns = false
     private(set) var supportsDictation = false
     private var nextAttempt = Date.distantPast
     private var expires = Date.distantPast
@@ -76,7 +77,7 @@ final class FollowLink {
         do {
             let server = try NWListener(using: key.parameters())
             listener = server
-            server.service = NWListener.Service(name: key.service, type: Self.serviceType, txtRecord: NWTXTRecord(["dictation": "1"]))
+            server.service = NWListener.Service(name: key.service, type: Self.serviceType, txtRecord: NWTXTRecord(["dictation": "1", "turn": "2"]))
             server.stateUpdateHandler = { [weak self, weak server] state in
                 MainActor.assumeIsolated {
                     guard let self, let server, self.listener === server else { return }
@@ -136,8 +137,10 @@ final class FollowLink {
                 }
                 self.endpoint = match?.endpoint
                 if case .bonjour(let txt) = match?.metadata {
+                    self.supportsTurns = txt.dictionary["turn"] == "2"
                     self.supportsDictation = txt.dictionary["dictation"] == "1"
                 } else {
+                    self.supportsTurns = false
                     self.supportsDictation = false
                 }
             }
