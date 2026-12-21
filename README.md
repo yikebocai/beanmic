@@ -4,6 +4,12 @@
 
 [中文说明](README.zh-CN.md)
 
+## Auto Follow for two Macs (fork feature)
+
+Choose **设为主机** on the Mac connected to the recorder and **设为接收端** on the other Mac. Enter the host's pairing code on the receiver. Both Macs need BlackHole 2ch, WeType with the global Left Option + Left Command shortcut, Accessibility permission and local network access. Keep the host awake and both Macs on the same Bonjour-enabled LAN.
+
+Click a text field on either Mac, wait half a second, then press the recorder button to start and again to finish. Each recording stays on the most recently used Mac. The host sends Opus audio over an encrypted connection only when the receiver is selected. If the receiver is unavailable at the start, an unlocked host takes over. Choose **仅本机** for standalone use. See the [setup and troubleshooting guide in Chinese](docs/auto-follow.zh-CN.md).
+
 ## Why BeanMic?
 
 Apple Silicon and T2 MacBooks physically disconnect the built-in microphone when the lid is closed. Meanwhile, the **soundcore Work (D3200)** wearable clip-on recorder (including the domestic Feishu edition) isn't exposed as a standard macOS audio input device.
@@ -37,7 +43,7 @@ brew install blackhole-2ch && sudo killall coreaudiod
 ## Build & Install
 
 ```bash
-git clone https://github.com/forrestchang/beanmic.git
+git clone --branch feat/auto-follow https://github.com/yikebocai/beanmic.git
 cd beanmic
 chmod +x scripts/build-app.sh
 ./scripts/build-app.sh

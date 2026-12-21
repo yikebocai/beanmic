@@ -1,0 +1,150 @@
+// SPDX-License-Identifier: Apache-2.0
+
+import AVFoundation
+import Foundation
+import Network
+import Testing
+@testable import BeanMic
+
+@Test @MainActor func encryptedFollowLoopback() async throws {
+    let key = PairingKey()
+    let server = FollowLink(role: .host, key: key)
+    let client = FollowLink(role: .receiver, key: key)
+    let params = key.parameters()
+    params.requiredInterfaceType = .loopback
+    let listener = try NWListener(using: params)
+    defer { listener.cancel(); server.stop(); client.stop() }
+    var received: [FollowPacket] = []
+    var idle: UInt32?
+    listener.newConnectionHandler = { peer in MainActor.assumeIsolated { server.attach(peer) } }
+    server.onPacket = { if case .activity(let value) = $0 { idle = value } }
+    client.activity = { 123 }
+    client.onPacket = { if $0 != .heartbeat { received.append($0) } }
+    listener.start(queue: .main)
+    for _ in 0..<100 where (listener.port?.rawValue ?? 0) == 0 { try await Task.sleep(for: .milliseconds(20)) }
+    let port = try #require(listener.port)
+    client.attach(NWConnection(host: "127.0.0.1", port: port, using: key.parameters()))
+    for _ in 0..<150 where idle == nil { try await Task.sleep(for: .milliseconds(20)) }
+    try #require(idle == 123)
+    let messages: [FollowPacket] = [.start, .opus(Data(repeating: 0x31, count: 160)), .stop]
+    messages.forEach { server.send($0) }
+    for _ in 0..<100 where received.count < 3 { try await Task.sleep(for: .milliseconds(20)) }
+    #expect(received == messages)
+}
+
+@Test @MainActor func wrongPairingKeyCannotJoin() async throws {
+    let key = PairingKey()
+    let server = FollowLink(role: .host, key: key)
+    let other = PairingKey()
+    let client = FollowLink(role: .receiver, key: other)
+    let params = key.parameters()
+    params.requiredInterfaceType = .loopback
+    let listener = try NWListener(using: params)
+    defer { listener.cancel(); server.stop(); client.stop() }
+    var reachedServer = false
+    var accepted = false
+    server.onPacket = { _ in accepted = true }
+    client.onPacket = { _ in accepted = true }
+    listener.newConnectionHandler = { peer in
+        MainActor.assumeIsolated {
+            reachedServer = true
+            server.attach(peer)
+        }
+    }
+    listener.start(queue: .main)
+    for _ in 0..<100 where (listener.port?.rawValue ?? 0) == 0 { try await Task.sleep(for: .milliseconds(20)) }
+    let port = try #require(listener.port)
+    client.attach(NWConnection(host: "127.0.0.1", port: port, using: other.parameters()))
+    for _ in 0..<100 where client.status == "等待配对连接" { try await Task.sleep(for: .milliseconds(20)) }
+    #expect(reachedServer)
+    #expect(!client.ready && !server.ready)
+    #expect(!accepted)
+    #expect(client.status != "等待配对连接")
+}
+
+@Test(.enabled(if: ProcessInfo.processInfo.environment["BEANMIC_TEST_BONJOUR"] == "1"))
+@MainActor func discoverAndReconnect() async throws {
+    let key = PairingKey()
+    let server = FollowLink(role: .host, key: key)
+    let client = FollowLink(role: .receiver, key: key)
+    defer { server.stop(); client.stop() }
+    var reports = 0
+    server.onPacket = { if case .activity(42) = $0 { reports += 1 } }
+    client.activity = { 42 }
+    server.start()
+    client.start()
+    for _ in 0..<120 where reports < 2 { try await Task.sleep(for: .milliseconds(100)) }
+    try #require(reports >= 2)
+    client.stop()
+    for _ in 0..<40 where server.ready { try await Task.sleep(for: .milliseconds(100)) }
+    try #require(!server.ready)
+    reports = 0
+    client.start()
+    for _ in 0..<120 where reports < 2 { try await Task.sleep(for: .milliseconds(100)) }
+    #expect(reports >= 2)
+}
+
+private final class SampleSink: FollowAudioOutput {
+    var isRunning = true
+    var samples = 0
+    func ensureRunning() throws {}
+    func ensureDeviceUnmutedAndFullVolume() {}
+    func clearBuffer() {}
+    func feed(_ pcm: AVAudioPCMBuffer, gain: Float) -> Float {
+        samples += Int(pcm.frameLength)
+        return 0
+    }
+}
+
+@Test(.enabled(if: ProcessInfo.processInfo.environment["BEANMIC_TEST_BONJOUR"] == "1"))
+@MainActor func routeAndDecodeOverBonjour() async throws {
+    let key = PairingKey()
+    var hostIdle: UInt32 = 10_000
+    var receiverIdle: UInt32 = 50
+    var shortcutCount = 0
+    let sink = SampleSink()
+    let host = try #require(FollowSession(config: .init(role: .host, key: key), audio: SampleSink(),
+                                          readIdle: { hostIdle }, canTrigger: { true }))
+    let receiver = try #require(FollowSession(config: .init(role: .receiver, key: key), audio: sink,
+        readIdle: { receiverIdle }, canTrigger: { true },
+        weType: WeTypeShortcut(listening: { nil }, post: { shortcutCount += 1; return true })))
+    host.start()
+    receiver.start()
+    defer { host.stop(); receiver.stop() }
+    for _ in 0..<120 where host.status != "下次输入 · 接收端" { try await Task.sleep(for: .milliseconds(100)) }
+    host.begin()
+    try #require(host.target == .remote)
+    hostIdle = 1
+    receiverIdle = 6000
+    // A standard 20 ms Opus silence packet, decoded through the production AudioToolbox path.
+    for _ in 0..<5 { host.forward([0xf8, 0xff, 0xfe]) }
+    for _ in 0..<50 where sink.samples == 0 { try await Task.sleep(for: .milliseconds(20)) }
+    #expect(sink.samples > 0)
+    #expect(shortcutCount == 1)
+    #expect(host.target == .remote)
+    host.end()
+    for _ in 0..<50 where shortcutCount < 2 { try await Task.sleep(for: .milliseconds(20)) }
+    #expect(shortcutCount == 2)
+    #expect(!receiver.receiving)
+    host.begin()
+    #expect(host.target == .local)
+    host.end()
+    #expect(shortcutCount == 2)
+
+    // Lock the receiver during an active session. Both sides must stop,
+    // and the host must not transfer this session to the local input field.
+    hostIdle = 10_000
+    receiverIdle = 1
+    for _ in 0..<40 where host.status != "下次输入 · 接收端" { try await Task.sleep(for: .milliseconds(50)) }
+    host.begin()
+    for _ in 0..<40 where !receiver.receiving { try await Task.sleep(for: .milliseconds(50)) }
+    try #require(receiver.receiving)
+    receiverIdle = .max
+    for _ in 0..<60 where receiver.receiving || host.target != .interrupted {
+        try await Task.sleep(for: .milliseconds(50))
+    }
+    #expect(!receiver.receiving)
+    #expect(host.target == .interrupted)
+    #expect(shortcutCount == 4)
+    host.end()
+}

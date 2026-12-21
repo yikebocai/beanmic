@@ -11,8 +11,10 @@ cd "$ROOT"
 swift build -c release
 
 echo "==> Packaging $APP..."
-pkill -x BeanMic 2>/dev/null || true
-sleep 0.3
+if [[ "${BEANMIC_SKIP_RESTART:-0}" != "1" ]]; then
+  pkill -x BeanMic 2>/dev/null || true
+  sleep 0.3
+fi
 
 mkdir -p "$APP/Contents/MacOS"
 cp "$ROOT/.build/release/BeanMic" "$APP/Contents/MacOS/BeanMic"
@@ -37,13 +39,17 @@ cat > "$APP/Contents/Info.plist" << EOF
     <key>CFBundlePackageType</key>
     <string>APPL</string>
     <key>CFBundleShortVersionString</key>
-    <string>1.0.0</string>
+    <string>1.1.0</string>
     <key>CFBundleVersion</key>
     <string>1</string>
     <key>LSMinimumSystemVersion</key>
     <string>14.0</string>
     <key>LSUIElement</key>
     <true/>
+    <key>NSLocalNetworkUsageDescription</key>
+    <string>在局域网发现配对的 Mac，让录音豆跟随最近操作的电脑进行语音输入。</string>
+    <key>NSBonjourServices</key>
+    <array><string>_beanmic._tcp</string></array>
     <key>NSBluetoothAlwaysUsageDescription</key>
     <string>BeanMic needs Bluetooth access to connect to your soundcore Work (D3200) recorder and stream live audio.</string>
     <key>NSBluetoothPeripheralUsageDescription</key>

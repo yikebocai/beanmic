@@ -4,6 +4,12 @@
 
 [English](README.md)
 
+## 双 Mac 自动跟随（复刻版）
+
+两台 Mac 都安装本分支版本、BlackHole 2ch 和微信输入法。在连接录音豆的 Mac 上选「设为主机」，另一台选「设为接收端」并输入配对码。两端在同一局域网内通过加密连接传输音频，主机需保持唤醒。
+
+在想要输入的 Mac 上点一下输入框，稍等半秒，按一次录音豆开始语音输入，再按一次结束上屏。每次开始时选择最近操作的电脑，整段听写固定在这一台。单机使用请选择「仅本机」。详见[配对、权限与故障排查](docs/auto-follow.zh-CN.md)。
+
 ## 为什么做 BeanMic？
 
 Apple Silicon 和 T2 芯片的 MacBook 合盖后会从硬件层断开内置麦克风；而安克 AI 录音豆（特别是国内飞书版）默认不支持作为 macOS 系统外置麦克风使用。
@@ -37,7 +43,7 @@ brew install blackhole-2ch && sudo killall coreaudiod
 ## 编译与安装
 
 ```bash
-git clone https://github.com/forrestchang/beanmic.git
+git clone --branch feat/auto-follow https://github.com/yikebocai/beanmic.git
 cd beanmic
 chmod +x scripts/build-app.sh
 ./scripts/build-app.sh

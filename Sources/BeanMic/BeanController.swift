@@ -94,7 +94,13 @@ final class BeanController {
 
     var onChange: (() -> Void)?
 
-    private let link = Link()
+    // A receiver must never race the host for the recorder's one BLE connection.
+    private lazy var link = Link()
+    private var stopped = true
+    private var streamGeneration = 0
+    let follow: FollowSession?
+    var receiverOnly: Bool { follow?.config.role == .receiver }
+    var busy: Bool { streamPhase != .idle || follow?.receiving == true }
     private var session: D3200Session?
     private let audio = AudioBridge(targetName: "BlackHole 2ch")
     private let hotkey = HotkeyManager()
@@ -117,9 +123,10 @@ final class BeanController {
 
     private let lastDeviceURL = Log.dir.appendingPathComponent("last-device.txt")
 
-    init() {
+    init(config: FollowConfig = .load()) {
+        follow = FollowSession(config: config, audio: audio)
         let savedMode = UserDefaults.standard.string(forKey: "shortcutMode")
-        shortcutMode = savedMode.flatMap(ShortcutMode.init(rawValue:)) ?? .none
+        shortcutMode = follow == nil ? (savedMode.flatMap(ShortcutMode.init(rawValue:)) ?? .none) : .weType
         if UserDefaults.standard.object(forKey: "syncKeyboardFn") == nil {
             syncKeyboardFn = true
         } else {
@@ -137,7 +144,12 @@ final class BeanController {
     }
 
     func start() {
+        stopped = false
         setupAudioBridge()
+        follow?.onChange = { [weak self] in self?.onChange?() }
+        follow?.onLocalInterrupt = { [weak self] in self?.weType.finish() }
+        follow?.start()
+        guard !receiverOnly else { return }
         updateFnWatcher()
 
         link.sync {
@@ -150,6 +162,11 @@ final class BeanController {
     }
 
     func stop() {
+        guard !stopped else { return }
+        stopped = true
+        streamGeneration += 1
+        onChange = nil
+        follow?.stop()
         watchdogTask?.cancel()
         watchdogTask = nil
         batteryPollTask?.cancel()
@@ -158,11 +175,13 @@ final class BeanController {
         connectTask?.cancel()
         stream?.stop()
         stream = nil
-        link.disconnect()
+        if !receiverOnly { link.disconnect() }
         audio.stop()
     }
 
     func reconnectNow() {
+        guard !receiverOnly, !stopped else { return }
+        interruptFollow()
         Log.write("用户触发手动重连")
         stopWatchdog()
         batteryPollTask?.cancel()
@@ -254,17 +273,20 @@ final class BeanController {
     // MARK: BLE 连接循环
 
     private func startConnectLoop() {
-        guard connectTask == nil else { return }
+        guard !stopped, !receiverOnly, connectTask == nil else { return }
         connectTask = Task { [weak self] in
             guard let self else { return }
             var backoff: UInt64 = 2
             while !Task.isCancelled {
                 do {
                     try await self.link.waitPoweredOn()
+                    try Task.checkCancellation()
                     try await self.connectOnce()
+                    try Task.checkCancellation()
                     backoff = 2
                     return
                 } catch {
+                    guard !Task.isCancelled else { return }
                     self.connectionState = .failed("\(error)")
                     Log.write("连接失败（\(backoff)s 后重试）：\(error)")
                     try? await Task.sleep(nanoseconds: backoff * 1_000_000_000)
@@ -303,9 +325,11 @@ final class BeanController {
         }
 
         // 3. 主动 BLE 扫描
+        try Task.checkCancellation()
         if target == nil {
             Log.write("正在扫描录音豆（6 秒）…")
             let found = await link.scan(seconds: 6)
+            try Task.checkCancellation()
             Log.write("扫描到 \(found.count) 个候选设备：" + found.map { "\($0.name) rssi=\($0.rssi) match=\($0.serviceMatch)" }.joined(separator: ", "))
             guard let chosen = found.first(where: \.serviceMatch) ?? found.first else {
                 throw LinkError.missing("未发现录音豆（请确认录音豆不在充电盒里或按一下机身按键唤醒）")
@@ -322,12 +346,14 @@ final class BeanController {
         }
 
         _ = await link.waitForWriteLimit(timeout: 2)
+        try Task.checkCancellation()
         if let name = peripheral.name, !name.isEmpty { deviceName = name }
         try? peripheral.identifier.uuidString.write(to: lastDeviceURL, atomically: true, encoding: .utf8)
 
         let s = D3200Session(link: link)
         Log.write("开始 ECDH 握手…")
         try await s.handshake()
+        try Task.checkCancellation()
         Log.write("ECDH 握手成功")
         recordAuthStatus(from: s)
 
@@ -341,6 +367,7 @@ final class BeanController {
         }
 
         let info = try? await s.deviceInfo()
+        try Task.checkCancellation()
         if let info {
             applyDeviceInfo(info)
             Log.write("设备信息：firmware=\(info.firmware) battery=\(info.micBattery.map(String.init) ?? "?")% case=\(info.caseBattery.map(String.init) ?? "?")% recording=\(info.recording.map(String.init) ?? "?")")
@@ -374,6 +401,7 @@ final class BeanController {
                 Log.write("自动接管失败：未读取到最新文件 id")
             }
         } else {
+            follow?.end()
             weType.finish()
             Log.write("录音豆就绪，等待按键触发")
         }
@@ -403,7 +431,17 @@ final class BeanController {
         }
     }
 
+    private func interruptFollow() {
+        streamGeneration += 1
+        if follow != nil {
+            follow?.interruptStream()
+            weType.finish()
+        }
+    }
+
     private func handleDisconnect() {
+        guard !stopped else { return }
+        interruptFollow()
         Log.write("录音豆连接断开，2 秒后自动重连")
         stopWatchdog()
         batteryPollTask?.cancel()
@@ -428,6 +466,7 @@ final class BeanController {
     // MARK: 设备事件处理（按录音豆实体按键）
 
     private func handleDeviceEvent(_ event: DeviceEvent) {
+        guard !stopped else { return }
         switch event {
         case let .battery(rec, box):
             if let rec { battery = rec }
@@ -509,7 +548,7 @@ final class BeanController {
     // MARK: 实时音频流 → BlackHole 2ch
 
     private func openLiveAudio(fileId: UInt32, byKeyboard: Bool, fromButton: Bool = false) {
-        guard let s = session else { return }
+        guard !stopped, let s = session else { return }
         do {
             try audio.ensureRunning()
             audioDeviceReady = true
@@ -536,6 +575,10 @@ final class BeanController {
         streamRefusedNote = nil
         if sessionStartedAt == nil { sessionStartedAt = Date() }
 
+        let freshStart = streamPhase == .startingByKeyboard || fromButton
+        streamGeneration += 1
+        let generation = streamGeneration
+        let following = follow != nil
         do {
             let audioRef = audio
             let st = try s.startRealtime(
@@ -543,16 +586,27 @@ final class BeanController {
                 discardFrames: true,
                 onRefused: { [weak self] code in
                     Task { @MainActor [weak self] in
-                        self?.handleRealtimeStreamRefused(fileId: fileId, code: code)
+                        guard let self, self.streamGeneration == generation else { return }
+                        self.handleRealtimeStreamRefused(fileId: fileId, code: code)
                     }
                 },
                 onFrame: { [weak self] _, frame in
                     let toc = frame.first
                     guard let pcm = decBox.decode(frame) else { return }
-                    let peak = audioRef.feed(pcm, gain: 2.0)
+                    // Leave the original standalone audio path on the BLE queue. In follow
+                    // mode serialize target selection and delivery with start/stop events.
+                    let localPeak = following ? 0 : audioRef.feed(pcm, gain: 2.0)
                     let now = Date()
                     Task { @MainActor [weak self] in
-                        guard let self else { return }
+                        guard let self, generation == self.streamGeneration else { return }
+                        var peak = localPeak
+                        if let follow = self.follow {
+                            switch follow.target {
+                            case .remote: follow.forward(frame)
+                            case .local: peak = audioRef.feed(pcm)
+                            case .idle, .interrupted: break
+                            }
+                        }
                         self.lastAudioFrameAt = now
                         if self.streamStalled { self.streamStalled = false }
                         if self.streamRefusedNote != nil { self.streamRefusedNote = nil }
@@ -560,24 +614,26 @@ final class BeanController {
                         if peak > self.sessionMaxPeak { self.sessionMaxPeak = peak }
                         if self.frameCount == 1 {
                             self.firstFrameTOC = toc
-                            Log.write(String(format: "已收到首帧实时音频并送入 BlackHole 2ch (TOC=0x%02X, samples=%d, peak=%.4f, engineRunning=%@)",
+                            Log.write(String(format: "已收到首帧实时音频 (TOC=0x%02X, samples=%d, peak=%.4f, engineRunning=%@)",
                                              toc ?? 0, pcm.frameLength, peak, self.audio.isRunning ? "true" : "false"))
                         }
                     }
                 }
             )
             stream = st
-            let freshStart = streamPhase == .startingByKeyboard || fromButton
+            if freshStart { follow?.begin() }
             streamPhase = .streaming(fileId: fileId, byKeyboard: byKeyboard)
             // 断线续接和看门狗重启只恢复音频，不能再次切换听写。
             if freshStart && shortcutMode == .weType {
-                weType.start()
+                if follow == nil || follow?.target == .local { weType.start() }
             } else if fromButton {
                 hotkey.trigger(shortcutMode)
             }
             startWatchdog()
             Log.write("实时音频流已开启 fileId=\(fileId) byKeyboard=\(byKeyboard)")
         } catch {
+            follow?.end()
+            weType.finish()
             Log.write("开启实时流失败：\(error)")
             streamPhase = .idle
         }
@@ -615,6 +671,7 @@ final class BeanController {
 
     private func handleRealtimeStreamRefused(fileId: UInt32, code: UInt8) {
         let alreadyReported = (streamRefusedCode == code)
+        interruptFollow()
         streamRefusedCode = code
         stopWatchdog()
         streamStalled = true
@@ -703,6 +760,7 @@ final class BeanController {
                 openLiveAudio(fileId: newest, byKeyboard: byKeyboard)
                 return
             } else {
+                follow?.end()
                 weType.finish()
                 // 设备已经停止录音（例如自动关机、放回充电盒或漏收了 18/82）
                 Log.write("看门狗：设备已停止录音（charging=\(info.micCharging)），同步状态为空闲")
@@ -737,6 +795,11 @@ final class BeanController {
             try? await Task.sleep(nanoseconds: 380_000_000)
 
             guard self.streamPhase == .stopping, self.session === s else { return }
+            self.streamGeneration += 1
+            // Keep the original if forwarding was interrupted or this recording was
+            // already in progress when the host attached.
+            let routed = self.follow.map { $0.target == .local || $0.target == .remote } ?? true
+            self.follow?.end()
             if self.shortcutMode == .weType {
                 self.weType.finish()
             } else if triggeredByBeanButton {
@@ -760,9 +823,9 @@ final class BeanController {
                              fileId, duration, frames, toc, maxPeak, pulled, self.audio.isRunning ? "true" : "false"))
 
             // 自动清理本次产生的临时语音输入录音（只删明确属于本次新建的短录音）
-            if self.autoDeleteTempRecording && provenNew {
+            if self.autoDeleteTempRecording && provenNew && routed && !self.stopped {
                 try? await Task.sleep(nanoseconds: 1_200_000_000)
-                guard self.streamPhase == .idle else { return }
+                guard !self.stopped, self.session === s, self.streamPhase == .idle else { return }
                 do {
                     _ = try await s.deleteFile(id: fileId) { file in
                         if file.durationSeconds > duration + 8.0 {
