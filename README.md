@@ -26,7 +26,7 @@ At the start of each dictation, BeanMic selects the Mac with the most recent key
 
 ### Multiple dictations in one recording (1.2.1)
 
-Update both Macs and use WeType in toggle mode. On macOS 14.2 or later with Accessibility enabled, press a letter, digit, punctuation key or Space to finish dictation. BeanMic consumes that press and WeType inserts the text. **The recorder keeps recording** until you stop it with the hardware button.
+Update both Macs and use WeType in toggle mode. On macOS 14.2 or later with Accessibility enabled, press **Space** to finish dictation. Letters, digits and punctuation also work. BeanMic consumes that press and WeType inserts the text. **The recorder keeps recording** until you stop it with the hardware button.
 
 For the next sentence, click a text field on the desired Mac, wait about half a second and tap **Left Option + Left Command**. Reconnecting to an ongoing recording restores local audio and preserves the file without opening WeType. See the [Chinese pairing guide](docs/auto-follow.zh-CN.md).
 

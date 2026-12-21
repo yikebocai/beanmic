@@ -153,10 +153,19 @@ final class DictationKeys {
             return false
         case .commit:
             // Never toggle a closed IME back on. Do Core Audio work outside the HID callback.
+            let flags = event.flags
             DispatchQueue.main.async { [weak self] in
-                guard let self, self.tap != nil, self.listening, MacActivity.unlocked,
-                      WeTypeShortcut.isListening == true else { return }
-                if !WeTypeShortcut.send() { self.gesture.ended() }
+                guard let self, self.tap != nil else { return }
+                guard self.listening, MacActivity.unlocked, WeTypeShortcut.isListening == true,
+                      WeTypeShortcut.commit(plainKeyFlags: flags) else {
+                    self.gesture.ended()
+                    return
+                }
+                // If WeType did not accept the chord, let the user retry.
+                // Never retry automatically, as that can reopen the IME.
+                DispatchQueue.main.asyncAfter(deadline: .now() + 1.2) { [weak self] in
+                    self?.gesture.ended()
+                }
             }
             return true
         }

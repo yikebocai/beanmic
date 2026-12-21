@@ -96,3 +96,22 @@ import IOKit.hidsystem
         #expect(step(kVK_RightOption, []) == .pass)
     }
 }
+
+@Test func spaceCommitUsesKeyEventEvenWithStaleSessionCommand() throws {
+    let staleSession: CGEventFlags = [.maskCommand, CGEventFlags(rawValue: UInt64(NX_DEVICELCMDKEYMASK))]
+    let spaceFlags: CGEventFlags = [.maskNonCoalesced, .maskAlphaShift]
+    #expect(WeTypeShortcut.commitBase(for: staleSession) == nil)
+    var keys = DictationGesture()
+    let action = keys.handle(.keyDown, key: CGKeyCode(kVK_Space), flags: spaceFlags,
+                             repeatKey: false, listening: true, preferRemote: { false })
+    #expect(action == .commit)
+    let base = try #require(WeTypeShortcut.commitBase(for: spaceFlags))
+    #expect(base == .maskAlphaShift)
+    let source = try #require(CGEventSource(stateID: .privateState))
+    let events = WeTypeShortcut.events(source: source, base: base)
+    #expect(events.map { $0.getIntegerValueField(.keyboardEventKeycode) } == [58, 55, 55, 58])
+    #expect(events.last?.flags == .maskAlphaShift)
+    for flag: CGEventFlags in [.maskCommand, .maskControl, .maskShift, .maskAlternate, .maskSecondaryFn] {
+        #expect(WeTypeShortcut.commitBase(for: flag) == nil)
+    }
+}
