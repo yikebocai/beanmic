@@ -31,11 +31,15 @@ final class RecorderProbe {
     let link = Link()
     init() { link.logHandler = { _ in } }
 
-    func identify(_ id: UUID) async throws -> RecorderIdentity? {
+    // A stale cached ID should fall through to scanning quickly. A nearby
+    // recorder can take over 12 seconds to establish GATT between broadcasts.
+    static func connectionTimeout(cached: Bool) -> TimeInterval { cached ? 6 : 22 }
+
+    func identify(_ id: UUID, cached: Bool = false) async throws -> RecorderIdentity? {
         try await link.waitPoweredOn()
         try Task.checkCancellation()
         guard let device = link.retrieve(id) else { return nil }
-        try await link.connect(device, timeout: 8, scanAssist: true)
+        try await link.connect(device, timeout: Self.connectionTimeout(cached: cached), scanAssist: true)
         try Task.checkCancellation()
         let reply = try await link.request(Cmd.getDeviceInfo(), timeout: 3, label: "设备信息") {
             $0.type == 1 && $0.id == 1

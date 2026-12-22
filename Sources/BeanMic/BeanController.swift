@@ -35,6 +35,7 @@ final class BeanController {
     enum ConnectionState: Equatable {
         case idle
         case searching
+        case readingSerial(Int, Int)
         case connecting
         case ready
         case failed(String)
@@ -405,7 +406,7 @@ final class BeanController {
 
     /// Read status only. Keep a connection exclusively when the serial matches
     /// the user's choice. Release every other candidate before showing the picker.
-    private func identify(_ id: UUID, expected: String?, scanner: Link) async throws -> RecorderIdentity? {
+    private func identify(_ id: UUID, expected: String?, scanner: Link, cached: Bool = false) async throws -> RecorderIdentity? {
         try verifyDiscovery(scanner)
         let probe = RecorderProbe()
         currentProbe = probe
@@ -416,7 +417,7 @@ final class BeanController {
                 if currentProbe === probe { currentProbe = nil }
             }
         }
-        let result = try? await probe.identify(id)
+        let result = try? await probe.identify(id, cached: cached)
         try verifyDiscovery(scanner)
         retained = result?.matches(expected) == true
         return result
@@ -428,7 +429,7 @@ final class BeanController {
         let wanted = pendingChoice?.serial ?? pinnedSerial
         if let wanted, let hint = pendingChoice?.id ?? known {
             connectionState = .connecting
-            if let match = try await identify(hint, expected: wanted, scanner: scanner), match.matches(wanted) {
+            if let match = try await identify(hint, expected: wanted, scanner: scanner, cached: true), match.matches(wanted) {
                 return match
             }
         }
@@ -436,7 +437,7 @@ final class BeanController {
         while true {
             try verifyDiscovery(scanner)
             connectionState = .searching
-            let nearby = await scanner.scan(seconds: 6)
+            let nearby = await scanner.scan(seconds: 9)
             try verifyDiscovery(scanner)
             // Some firmware advertises the service in service data only.
             // Filter the results after scanning to include those advertisements.
@@ -445,7 +446,9 @@ final class BeanController {
             var seen = Set<UUID>()
             var found: [RecorderIdentity] = []
             var unavailable = 0
-            for id in ids where seen.insert(id).inserted {
+            let unique = ids.filter { seen.insert($0).inserted }
+            for (index, id) in unique.enumerated() {
+                connectionState = .readingSerial(index + 1, unique.count)
                 guard let device = try await identify(id, expected: wanted, scanner: scanner) else {
                     unavailable += 1
                     continue

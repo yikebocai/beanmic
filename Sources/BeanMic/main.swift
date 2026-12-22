@@ -135,6 +135,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
                 statusTitle = text("已连接 · \(controller.deviceName)", "Connected · \(controller.deviceName)")
             case (.connecting, _):
                 statusTitle = text("正在连接录音豆…", "Connecting to recorder…")
+            case let (.readingSerial(index, total), _):
+                statusTitle = text("正在读取录音豆序列号", "Reading recorder serial numbers") + " · \(index)/\(total)"
             case (.searching, _):
                 statusTitle = text("正在搜索录音豆…", "Looking for recorder…")
             case let (.failed(msg), _):

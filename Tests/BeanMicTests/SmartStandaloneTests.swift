@@ -171,3 +171,8 @@ import Testing
     #expect(host.update(connected: false, networkAvailable: false, busy: false, now: 16) == nil)
     #expect(!host.pending)
 }
+
+@Test @MainActor func newlyDiscoveredRecorderCanTakeThirteenSecondsToConnect() {
+    #expect(RecorderProbe.connectionTimeout(cached: false) > 13)
+    #expect(RecorderProbe.connectionTimeout(cached: true) < 8)
+}
