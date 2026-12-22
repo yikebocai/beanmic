@@ -65,39 +65,6 @@ enum FollowSetup {
         return FollowConfig(role: role, key: key)
     }
 
-    static func confirmSerial(_ serial: String) -> Bool {
-        let alert = NSAlert()
-        alert.messageText = text("确认这颗录音豆的序列号", "Confirm Recorder Serial Number")
-        alert.informativeText = "SN  " + serial + "\n\n" + text(
-            "请核对自己的设备。确认后这台 Mac 只接管该序列号的录音豆。无法确定请取消。",
-            "Check your device first. This Mac will only use the recorder with this serial number. Cancel if unsure.")
-        alert.addButton(withTitle: text("确认并记住", "Confirm and Remember")).keyEquivalent = ""
-        alert.addButton(withTitle: text("取消", "Cancel"))
-        NSApp.activate(ignoringOtherApps: true)
-        return alert.runModal() == .alertFirstButtonReturn
-    }
-
-    static func confirmRecorder(_ choices: [(id: UUID, name: String, rssi: Int)], replacing: Bool) -> UUID? {
-        guard !choices.isEmpty else { return nil }
-        NSApp.activate(ignoringOtherApps: true)
-        let alert = NSAlert()
-        alert.messageText = replacing ? text("上次的蓝牙标识已找不到，请确认录音豆", "Bluetooth ID changed. Confirm your recorder.") : text("首次蓝牙直连，请确认录音豆", "Confirm your recorder for Bluetooth use")
-        alert.informativeText = text("蓝牙 ID 是本机标识，可能变化。dBm 是信号强度。选择后会先读取序列号（SN）核对，无法确定请取消。",
-            "The Bluetooth ID is local to this Mac and may change. dBm measures signal strength. BeanMic checks the serial number before use. Cancel if unsure.")
-        let picker = NSPopUpButton(frame: NSRect(x: 0, y: 0, width: 410, height: 26))
-        if choices.count > 1 { picker.addItem(withTitle: text("请选择自己的录音豆…", "Select your recorder…")) }
-        for (index, item) in choices.enumerated() {
-            let name = item.name.isEmpty ? "soundcore Work" : item.name
-            picker.addItem(withTitle: "\(index+1). \(name) · BLE ID …\(item.id.uuidString.suffix(6)) · \(item.rssi) dBm")
-            picker.lastItem?.representedObject = item.id
-        }
-        alert.accessoryView = picker
-        alert.addButton(withTitle: text("核对序列号", "Check Serial Number")).keyEquivalent = ""
-        alert.addButton(withTitle: text("取消", "Cancel"))
-        guard alert.runModal() == .alertFirstButtonReturn else { return nil }
-        return picker.selectedItem?.representedObject as? UUID
-    }
-
     static func show(_ key: PairingKey) {
         NSApp.activate(ignoringOtherApps: true)
         let alert = NSAlert()

@@ -351,14 +351,10 @@ private func ready(_ click: UInt32, _ focused: Bool = true, mic: Bool = false) -
     #expect(!p.guestMic && !g.busy && p.guestEvents == 2)
 }
 
-@Test func serialMustBeConfirmedAndCannotSilentlyChange() {
-    let pinned = "0123456789abcdef"
-    #expect(RecorderIdentity.matches(pinned, pinned: nil) { true })
-    #expect(!RecorderIdentity.matches(pinned, pinned: nil) { false })
-    #expect(RecorderIdentity.matches(pinned, pinned: pinned) { false })
-    #expect(!RecorderIdentity.matches("9876543210abcdef", pinned: pinned) { true })
-    #expect(!RecorderIdentity.matches("", pinned: nil) { true })
-    #expect(!RecorderIdentity.matches("abcdefghijklmn!? ", pinned: nil) { true })
+@Test func unreadableSerialCannotBeSelected() {
+    for invalid in ["", "abcdef", "invalid-serial01", "abcdefghijklmn!?", "0123456789abcdef00"] {
+        #expect(RecorderIdentity(id: UUID(), serial: invalid) == nil)
+    }
 }
 
 @Test func captureCopiesRealMonoSamplesAndRejectsWrongRate() throws {

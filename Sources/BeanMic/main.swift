@@ -147,7 +147,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         statusEntry.isEnabled = false
         menu.addItem(statusEntry)
         if let serial = controller.pinnedSerial {
-            let identity = menu.addItem(withTitle: text("本机已确认的录音豆", "Recorder Confirmed on This Mac") + " · SN …" + serial.suffix(6), action: nil, keyEquivalent: "")
+            let identity = menu.addItem(withTitle: text("本机已确认的录音豆", "Recorder Confirmed on This Mac") + " · SN " + serial, action: nil, keyEquivalent: "")
             let submenu = NSMenu()
             let forget = submenu.addItem(withTitle: text("忘记本机序列号…", "Forget Serial Number on This Mac…"),
                                          action: #selector(forgetSerial), keyEquivalent: "")

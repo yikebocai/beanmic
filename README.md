@@ -4,6 +4,12 @@
 
 [中文说明](README.zh-CN.md)
 
+## 1.4.1 · Choose your recorder by serial number
+
+Check the **SN** in the list, select your recorder, then choose **Connect and Remember**. If the label shows 12 characters, compare the last 12. Even a single candidate requires a selection. If yours is missing, wake it and choose **Scan Again**. Cancel if unsure.
+
+Each Mac saves the full serial after a successful connection. BeanMic checks that serial again whenever it reconnects, even when the Bluetooth ID changes. To change recorders, forget the saved serial in its menu. Mac pairing stays intact.
+
 ## 1.4.0 · Automatic microphone switching on MacBook
 
 Use 1.4.0 on both Macs with coordinated dictation enabled. Keep **BlackHole 2ch** selected in WeType. On the receiver, **Auto Follow → Use Built-in Microphone When Recorder Is Off** is on by default. Away from the host, enable Smart Standalone and allow about six seconds for direct mode.
@@ -11,7 +17,6 @@ Use 1.4.0 on both Macs with coordinated dictation enabled. Keep **BlackHole 2ch*
 - With the recorder stopped or disconnected, open the MacBook lid, click a text field and press **Left Option + Left Command**. The first time, allow BeanMic microphone access, refocus the field and press the shortcut again. Press **Space** to commit and release the built-in microphone.
 - Start recording to switch back to the recorder, even during a sentence. Space ends the sentence. Stop the recorder with its button to use the built-in microphone on the next shortcut.
 - Only a selected receiver can use its built-in microphone. BeanMic feeds that audio to local BlackHole only, leaves the system default unchanged and never forwards that audio to the host. The host still needs the recorder.
-- The picker shows the last six characters of a local Bluetooth ID and the signal strength in dBm. Check the serial number (SN) on each Mac before accepting. Other serial numbers are rejected. To replace the recorder, forget the confirmed serial from its menu item.
 
 ## 1.3.3 · English and Simplified Chinese
 
