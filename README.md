@@ -4,9 +4,17 @@
 
 [中文说明](README.zh-CN.md)
 
+## 1.4.2 · Sync the host recorder
+
+Update both Macs to 1.4.2 and connect them once on the same network. The receiver automatically saves the recorder serial number (SN) over the paired, encrypted connection. Once **Synced from Host** appears, Smart Standalone can find the recorder offline without another selection. Each Mac verifies the full serial over Bluetooth using its own local Bluetooth ID.
+
+- Changing or forgetting the recorder on the host updates the receiver. Offline receivers keep the last synced serial and refresh on reconnect.
+- A manual selection on the receiver takes priority. Choose **Use Host Recorder** from the saved SN submenu to switch. To choose independently, turn off **Auto Follow → Sync Recorder SN from Host**.
+- The cache is specific to the current pairing. Check **Dictation Status** on the host for confirmation. Older peers can still stream audio.
+
 ## 1.4.1 · Choose your recorder by serial number
 
-Check the **SN** in the list, select your recorder, then choose **Connect and Remember**. If the label shows 12 characters, compare the last 12. Even a single candidate requires a selection. If yours is missing, wake it and choose **Scan Again**. Cancel if unsure.
+If no serial has been saved or synced, check the **SN** in the list, select your recorder, then choose **Connect and Remember**. If the label shows 12 characters, compare the last 12. Even a single candidate requires a selection. If yours is missing, wake it and choose **Scan Again**. Cancel if unsure.
 
 Each Mac saves the full serial after a successful connection. BeanMic checks that serial again whenever it reconnects, even when the Bluetooth ID changes. To change recorders, forget the saved serial in its menu. Mac pairing stays intact.
 

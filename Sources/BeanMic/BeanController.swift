@@ -138,11 +138,22 @@ final class BeanController {
         pendingChoice = nil
     }
 
-    var pinnedSerial: String? { UserDefaults.standard.string(forKey: RecorderIdentity.preference) }
+    let recorders: RecorderPreferences
+    var pinnedSerial: String? { recorders.selected }
+
+    func toggleSerialSync() {
+        guard !busy, follow?.config.role == .receiver else { return }
+        let before = pinnedSerial
+        recorders.setSyncEnabled(!recorders.syncEnabled)
+        follow?.updateSerialSubscription()
+        if before != pinnedSerial { reconnectNow() }
+        onChange?()
+    }
 
     func forgetRecorderIdentity() {
         guard !busy else { return }
-        UserDefaults.standard.removeObject(forKey: RecorderIdentity.preference)
+        recorders.forgetLocal()
+        follow?.recorderChanged()
         reconnectNow()
         onChange?()
     }
@@ -150,6 +161,7 @@ final class BeanController {
     private let lastDeviceURL = Log.dir.appendingPathComponent("last-device.txt")
 
     init(config: FollowConfig = .load()) {
+        recorders = RecorderPreferences(config: config)
         follow = FollowSession(config: config, audio: audio, preset: InternalTrigger.current)
         let savedMode = UserDefaults.standard.string(forKey: "shortcutMode")
         shortcutMode = follow == nil ? (savedMode.flatMap(ShortcutMode.init(rawValue:)) ?? .none) : .weType
@@ -209,6 +221,7 @@ final class BeanController {
             self.follow?.listeningChanged(active, manual: manual)
         }
         updateFnWatcher()
+        follow?.recorderPreferences = recorders
         follow?.start()
         if !receiverOnly { startBluetooth() }
     }
@@ -511,6 +524,7 @@ final class BeanController {
         if pendingChoice != nil {
             UserDefaults.standard.set(selected.serial, forKey: RecorderIdentity.preference)
             pendingChoice = nil
+            follow?.recorderChanged()
         }
         try? selected.id.uuidString.write(to: lastDeviceURL, atomically: true, encoding: .utf8)
         if let name = link.retrieve(selected.id)?.name, !name.isEmpty { deviceName = name }

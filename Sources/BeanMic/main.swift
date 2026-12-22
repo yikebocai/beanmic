@@ -148,13 +148,19 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         let statusEntry = NSMenuItem(title: statusTitle, action: nil, keyEquivalent: "")
         statusEntry.isEnabled = false
         menu.addItem(statusEntry)
+        let recorders = controller.recorders
         if let serial = controller.pinnedSerial {
-            let identity = menu.addItem(withTitle: text("本机已确认的录音豆", "Recorder Confirmed on This Mac") + " · SN " + serial, action: nil, keyEquivalent: "")
-            let submenu = NSMenu()
-            let forget = submenu.addItem(withTitle: text("忘记本机序列号…", "Forget Serial Number on This Mac…"),
-                                         action: #selector(forgetSerial), keyEquivalent: "")
-            forget.target = self
-            identity.submenu = submenu
+            let origin = recorders.local == nil ? text("已同步主机录音豆", "Synced from Host")
+                : text("本机已确认的录音豆", "Recorder Confirmed on This Mac")
+            let identity = menu.addItem(withTitle: origin + " · SN " + serial, action: nil, keyEquivalent: "")
+            if recorders.local != nil {
+                let submenu = NSMenu()
+                let title = recorders.remote.map { text("改用主机录音豆…", "Use Host Recorder…") + " · SN " + $0 }
+                    ?? text("忘记本机序列号…", "Forget Serial Number on This Mac…")
+                let forget = submenu.addItem(withTitle: title, action: #selector(forgetSerial), keyEquivalent: "")
+                forget.target = self
+                identity.submenu = submenu
+            }
         }
 
         if let follow = controller.follow, follow.direct {
@@ -237,6 +243,13 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
                                       action: #selector(toggleSmartStandalone), keyEquivalent: "")
             smart.target = self
             smart.state = controller.follow?.config.smartStandalone == true ? .on : .off
+            let sync = roles.addItem(withTitle: text("自动同步主机录音豆 SN", "Sync Recorder SN from Host"),
+                                     action: #selector(toggleSerialSync), keyEquivalent: "")
+            sync.target = self
+            sync.state = recorders.syncEnabled ? .on : .off
+            if recorders.syncEnabled && controller.follow?.connected == true && controller.follow?.canSyncSerial == false {
+                roles.addItem(withTitle: text("请将主机升级到 1.4.2 或更新版本", "Update the host to 1.4.2 or later"), action: nil, keyEquivalent: "")
+            }
             if let turns = controller.follow?.turns {
                 let mic = roles.addItem(withTitle: text("录音豆停录时使用内置麦克风", "Use Built-in Microphone When Recorder Is Off"),
                                         action: #selector(toggleBuiltIn), keyEquivalent: "")
@@ -292,6 +305,13 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
                 lines += [text("对端：", "Peer · ") + language.status(turns.peerStatus), text("预计目标：", "Next target · ") + language.status(turns.expected),
                           text("实际目标：", "Current target · ") + (turns.owner.map { language.status($0.title) } ?? text("无", "None")) + " · " + language.status(turns.phase.rawValue),
                           text("上次执行：", "Last target · ") + (turns.last.map { language.status($0.title) } ?? text("无", "None")), language.status(turns.lastEvent)]
+            }
+            if role == .host, let receipt = controller.follow?.peerReceipt {
+                switch receipt {
+                case .saved: lines.append(text("接收端已同步录音豆 SN", "Receiver synced the recorder SN"))
+                case .localOverride: lines.append(text("接收端保留了另一颗本机录音豆", "Receiver kept a different local recorder"))
+                case .cleared: lines.append(text("接收端已清除同步的 SN", "Receiver cleared the synced SN"))
+                }
             }
             for line in lines { details.addItem(withTitle: line, action: nil, keyEquivalent: "") }
         }
@@ -381,11 +401,25 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     @objc private func forgetSerial() {
         guard canChangeRole() else { return }
         let alert = NSAlert()
-        alert.messageText = text("忘记本机确认的序列号？", "Forget the confirmed serial number?")
-        alert.informativeText = text("下次蓝牙连接需要重新核对序列号。保留双机配对和录音。", "Verify the serial number again on the next Bluetooth connection. Mac pairing and recordings are preserved.")
-        alert.addButton(withTitle: text("忘记", "Forget")).keyEquivalent = ""
+        let remote = controller.recorders.remote
+        if let remote {
+            alert.messageText = text("忘记本机选择，改用主机的录音豆？", "Forget the local choice and use the host recorder?")
+            alert.informativeText = "SN " + remote
+            alert.addButton(withTitle: text("改用主机录音豆", "Use Host Recorder")).keyEquivalent = ""
+        } else {
+            alert.messageText = text("忘记本机确认的序列号？", "Forget the confirmed serial number?")
+            alert.informativeText = text("下次蓝牙连接需要重新核对序列号。保留双机配对和录音。", "Verify the serial number again on the next Bluetooth connection. Mac pairing and recordings are preserved.")
+            alert.addButton(withTitle: text("忘记", "Forget")).keyEquivalent = ""
+        }
         alert.addButton(withTitle: text("取消", "Cancel"))
-        if alert.runModal() == .alertFirstButtonReturn { controller.forgetRecorderIdentity() }
+        if alert.runModal() == .alertFirstButtonReturn, remote == controller.recorders.remote {
+            controller.forgetRecorderIdentity()
+        }
+    }
+
+    @objc private func toggleSerialSync() {
+        guard canChangeRole() else { return }
+        controller.toggleSerialSync()
     }
 
     @objc private func toggleBuiltIn() { controller.follow?.toggleBuiltIn() }
@@ -417,6 +451,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         permTimer?.invalidate()
         permTimer = nil
         controller.stop()
+        if controller.follow?.config.key != config.key || config.role != .receiver { controller.recorders.clearRemote() }
         controller = BeanController(config: config)
         startController()
     }

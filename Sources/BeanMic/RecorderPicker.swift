@@ -9,11 +9,16 @@ struct RecorderIdentity: Equatable {
     let id: UUID
     let serial: String
 
-    init?(id: UUID, serial: String) {
+    static func normalized(_ serial: String) -> String? {
         guard serial.utf8.count == 16,
               serial.allSatisfy({ $0.isASCII && ($0.isLetter || $0.isNumber) }) else { return nil }
+        return serial.lowercased()
+    }
+
+    init?(id: UUID, serial: String) {
+        guard let normalized = Self.normalized(serial) else { return nil }
         self.id = id
-        self.serial = serial.lowercased()
+        self.serial = normalized
     }
 
     static func choices(_ found: [Self]) -> [Self] {

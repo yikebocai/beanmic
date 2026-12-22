@@ -26,6 +26,32 @@ final class FollowSession {
     private var lastStatus = ""
     private let network: FollowLink
     private var router = FollowRouter()
+    var recorderPreferences: RecorderPreferences?
+    private var peerWantsSerial = false
+    private var requestedSerial = false
+    private(set) var peerReceipt: SerialReceipt?
+    var canSyncSerial: Bool { connected && network.supportsSerialSync }
+
+    // Only the capability is public. Exchange the serial inside the paired link,
+    // and only after the receiver opts in. Old clients never see a new packet.
+    func updateSerialSubscription() {
+        guard config.role == .receiver, canSyncSerial, let recorderPreferences else { return }
+        let enabled = recorderPreferences.syncEnabled
+        guard requestedSerial != enabled else { return }
+        requestedSerial = enabled
+        network.send(.serialSubscription(enabled))
+    }
+
+    func recorderChanged() {
+        guard connected, let recorderPreferences else { return }
+        if config.role == .host && peerWantsSerial {
+            peerReceipt = nil
+            network.send(.serialUpdate(recorderPreferences.local))
+        } else if config.role == .receiver && requestedSerial {
+            network.send(.serialReceipt(recorderPreferences.receipt))
+        }
+    }
+
     private var sourceOpen = false
     private let builtIn = BuiltInMicrophone()
     var usingBuiltIn: Bool { turns?.usingBuiltIn == true && config.role == .receiver }
@@ -193,11 +219,15 @@ final class FollowSession {
         network.onChange = { [weak self] in
             guard let self else { return }
             if self.connected { self.turns?.connect(supported: self.network.supportsTurns) }
+            self.updateSerialSubscription()
             self.handoff.observe(connected: self.connected, now: self.now)
             self.onChange?()
         }
         network.onDisconnect = { [weak self] in
             guard let self else { return }
+            self.peerWantsSerial = false
+            self.requestedSerial = false
+            self.peerReceipt = nil
             if self.target == .remote { self.preserveRecording = true }
             if self.config.role == .host { self.hostHandoff.disconnect(now: self.now) }
             self.turns?.disconnect()
@@ -216,6 +246,7 @@ final class FollowSession {
         timer.setEventHandler { [weak self] in
             guard let self else { return }
             if self.config.role == .receiver {
+                self.updateSerialSubscription()
                 if !self.audio.isRunning { try? self.audio.ensureRunning() }
                 if self.receiving { self.audio.ensureDeviceUnmutedAndFullVolume() }
             }
@@ -519,6 +550,22 @@ final class FollowSession {
 
     private func process(_ packet: FollowPacket) {
         switch packet {
+        case .serialSubscription(let enabled):
+            guard config.role == .host else { return }
+            peerWantsSerial = enabled
+            peerReceipt = nil
+            if enabled { recorderChanged() }
+            onChange?()
+        case .serialUpdate(let serial):
+            guard config.role == .receiver, requestedSerial,
+                  let receipt = recorderPreferences?.receive(serial) else { return }
+            network.send(.serialReceipt(receipt))
+            onChange?()
+        case .serialReceipt(let receipt):
+            guard config.role == .host, peerWantsSerial else { return }
+            peerReceipt = receipt
+            Log.write("接收端序列号同步结果：\(receipt)")
+            onChange?()
         case .turn(let message):
             if let turns {
                 turns.connect(supported: network.supportsTurns)
