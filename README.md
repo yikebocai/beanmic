@@ -4,6 +4,17 @@
 
 [中文说明](README.zh-CN.md)
 
+## 1.5.0 · Follow the current input source
+
+Switch to WeType or [Doubao IME for Mac](https://ime.doubao.com/pc) in the target text field. Tap **Left Option + Left Command** and finish with **Space**. The recorder button follows the same selection. BeanMic chooses the Mac first, then reads its keyboard input source locally. ABC and other unsupported sources skip activation. Switching input sources mid-sentence keeps the original IME responsible for finishing it.
+
+| BeanMic shortcut set | WeType voice shortcut | Doubao hands-free shortcut |
+| --- | --- | --- |
+| Host or Local Only | Left Control + Left Shift + 9 | Left Control + Left Shift + 7 |
+| Receiver, including Smart Standalone | Left Control + Left Shift + 8 | Left Control + Left Shift + 6 |
+
+Configure only the IMEs you use. Select **BlackHole 2ch** in each. Disable push-to-talk in WeType and global activation in Doubao. Remove any conflicting hold shortcut. Doubao may display Shift + 7 and Shift + 6 as & and ^. **Reserve Left Option + Left Command for BeanMic**. IMEs that listen for the same global shortcut can bypass coordination. Compatibility mode is WeType only. See the [setup and test guide in Chinese](docs/unified-hotkey.zh-CN.md).
+
 ## 1.4.2 · Sync the host recorder
 
 Update both Macs to 1.4.2 and connect them once on the same network. The receiver automatically saves the recorder serial number (SN) over the paired, encrypted connection. Once **Synced from Host** appears, Smart Standalone can find the recorder offline without another selection. Each Mac verifies the full serial over Bluetooth using its own local Bluetooth ID.
@@ -30,7 +41,7 @@ Use 1.4.0 on both Macs with coordinated dictation enabled. Keep **BlackHole 2ch*
 
 Open the BeanMic menu and choose **Language / 语言 → English** or **简体中文**. This setting is local to each Mac and takes effect immediately. Existing installations retain Chinese until you switch. New installations use the first supported language in macOS preferences.
 
-WeType handles speech recognition. You can dictate in English or mix Chinese and English without changing the BeanMic interface.
+The selected IME handles speech recognition. You can dictate in English or mix Chinese and English without changing the BeanMic interface.
 
 ## 1.3.2 · Universal Control and Smart Standalone
 
@@ -40,7 +51,7 @@ For coordinated dictation on macOS 14.2+, migrate both Macs using the [setup and
 
 ## Auto Follow for two Macs
 
-Click a text field on your Mac mini or MacBook, wait about half a second, then **press the recorder button once to start dictation and again to finish**. WeType inserts the text into the focused field. BeanMic never presses Return.
+Click a text field on your Mac mini or MacBook, wait about half a second, then **press the recorder button once to start dictation and again to finish**. The selected IME inserts the text into the focused field. BeanMic never presses Return.
 
 At the start of each dictation, BeanMic selects the Mac with the most recent keyboard, mouse or trackpad activity. The selection stays fixed until you finish. Double-tapping the top of the recorder marks a highlight. Switching Macs requires no extra button press.
 
@@ -53,14 +64,14 @@ At the start of each dictation, BeanMic selects the Mac with the most recent key
 
 ### Pair the Macs
 
-1. Connect both Macs to the same Bonjour-enabled LAN. [Install BeanMic](#build--install), BlackHole 2ch and WeType on both. In WeType, select `BlackHole 2ch`, set the voice shortcut to **Left Option + Left Command** and enable it globally.
+1. Connect both Macs to the same Bonjour-enabled LAN. [Install BeanMic](#build--install), BlackHole 2ch and your input method on both. Select `BlackHole 2ch` and use the distinct shortcut sets from the 1.5.0 table above.
 2. **Mac mini** — Choose **设为主机** and generate a pairing code. To view an existing code, use **自动跟随 → 查看配对码**. Keep the host awake while using both Macs.
 3. **MacBook** — Choose **设为接收端** and enter the code. New receivers have Smart Standalone checked by default. Existing receivers can enable **智能独立模式** under **自动跟随**.
-4. Allow Local Network and Accessibility access for BeanMic and microphone access for WeType on both Macs. Allow Bluetooth on the host and on any MacBook using Smart Standalone. Confirm the recorder when prompted on first direct use and wait for **已连接**.
+4. Allow Local Network and Accessibility access for BeanMic and microphone access for each IME on both Macs. Allow Bluetooth on the host and on any MacBook using Smart Standalone. Confirm the recorder when prompted on first direct use and wait for **已连接**.
 
 ### Multiple dictations in one recording (1.2.2)
 
-Update both Macs and use WeType in toggle mode. On macOS 14.2 or later with Accessibility enabled, press **Space** to finish dictation. Letters, digits and punctuation also work. BeanMic consumes that press and WeType inserts the text. **The recorder keeps recording** until you stop it with the hardware button.
+Use toggle mode in WeType or hands-free mode in Doubao. On macOS 14.2 or later with Accessibility enabled, press **Space** to finish dictation. Letters, digits and punctuation also work. BeanMic consumes that press and the IME inserts the text. **The recorder keeps recording** until you stop it with the hardware button.
 
 For the next sentence, click a text field on the desired Mac, wait about half a second and tap **Left Option + Left Command**. Reconnecting to an ongoing recording restores local audio and preserves the file without opening WeType. See the [Chinese pairing guide](docs/auto-follow.zh-CN.md).
 
@@ -114,10 +125,10 @@ Choose **仅本机** on first launch. If your MacBook is already paired, keep it
    - **Recommended**: Keep button binding set to **Mic Only** and use your normal keyboard hotkey (`fn`, etc.) in your voice input app for instant zero-latency dictation.
    - **Optional**: If you want the recorder's button to trigger a macOS shortcut (`fn`, `⌥ Space`, `⌃ Space`), select it in the menu bar and grant **Accessibility** permission.
 
-### WeType (微信输入法)
+### WeType (legacy compatibility mode only)
 
 1. In WeType's voice input settings, set **Start Voice Input** (启动语音输入) to **Left Option + Left Command** and select `BlackHole 2ch`. Enable global shortcuts if you want to start dictation while another input method is selected.
-2. In BeanMic's **Button Binding** menu, choose **左 ⌥ + 左 ⌘（微信输入法）** and grant BeanMic Accessibility permission.
+2. In BeanMic's **Button Binding** menu, choose **左 ⌥ + 左 ⌘（语音输入）** and grant BeanMic Accessibility permission.
 3. With the recorder connected and idle, focus a text field. Press the button once to start dictation and again to finish. WeType inserts the text. BeanMic never presses Return. The menu bar's start and stop controls work the same way.
 
 This mode disables keyboard `fn` sync. Reconnecting to an ongoing recording does not start a new dictation. On macOS 14.2 and later, BeanMic checks WeType's microphone activity to avoid toggling dictation twice. If the status is unavailable, use the recorder for both presses.
