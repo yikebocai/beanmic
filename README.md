@@ -4,6 +4,12 @@
 
 [中文说明](README.zh-CN.md)
 
+## 1.3.3 · English and Simplified Chinese
+
+Open the BeanMic menu and choose **Language / 语言 → English** or **简体中文**. This setting is local to each Mac and takes effect immediately. Existing installations retain Chinese until you switch. New installations use the first supported language in macOS preferences.
+
+WeType handles speech recognition. You can dictate in English or mix Chinese and English without changing the BeanMic interface. Space finishes a sentence while the recorder keeps streaming. Pressing the physical button to stop recording also stops the audio feed to BlackHole. To dictate without the recorder, select another working microphone in WeType and use its own shortcut. The coordinated Left Option + Left Command shortcut requires an active recorder.
+
 ## 1.3.2 · Universal Control and Smart Standalone
 
 Use 1.3.2 on the host and 1.3.1 or later on the receiver. After losing both its physical LAN and the paired Smart Standalone receiver, an idle host can release Bluetooth even if a VPN tunnel stays up. WeType still needs internet access on the Mac handling dictation. Wait for the MacBook to connect directly. Press the recorder button to start recording, use Space to finish a sentence, and press Left Option + Left Command for the next sentence. Skip the button if the recorder is already recording.

@@ -426,3 +426,42 @@ private final class SampleSink: FollowAudioOutput {
     #expect(g.compatible && h.compatible)
     #expect(!h.sourceOpen && !g.busy && !h.busy)
 }
+
+@Test @MainActor func hardwareOffStopsAudioAndNextPhysicalStartStillWorks() throws {
+    let sink = SampleSink()
+    let host = try #require(FollowSession(config: .init(role: .host, key: PairingKey()),
+        audio: sink, readIdle: { 0 }, canTrigger: { true }, preset: .nine))
+    let turns = try #require(host.turns)
+    var mic = false, posts = 0, time = 1.0
+    turns.local = { Presence(idle: 0, click: 0, focus: true, ready: true, listening: mic) }
+    turns.clock = { time }
+    turns.mic = { mic }
+    turns.toggle = { posts += 1; mic.toggle(); return true }
+    let format = try #require(AVAudioFormat(standardFormatWithSampleRate: 48000, channels: 1))
+    let pcm = try #require(AVAudioPCMBuffer(pcmFormat: format, frameCapacity: 960))
+    pcm.frameLength = 960
+    host.begin()
+    turns.tick()
+    try #require(mic && host.target == .local)
+    _ = host.deliver([], pcm: pcm)
+    host.end()
+    turns.tick()
+    #expect(!mic && !turns.busy && !turns.sourceOpen)
+    time += 2
+    turns.request()
+    turns.tick()
+    _ = host.deliver([], pcm: pcm)
+    #expect(posts == 2 && !mic && host.target == .idle)
+    #expect(sink.samples == 960)
+    time += 2
+    host.begin()
+    turns.tick()
+    #expect(posts == 3 && mic && host.target == .local)
+    host.detachBluetooth()
+    turns.tick()
+    #expect(!mic && !turns.sourceOpen && !turns.busy)
+    time += 2
+    turns.request()
+    turns.tick()
+    #expect(!mic && posts == 4)
+}
