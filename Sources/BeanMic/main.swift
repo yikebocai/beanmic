@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 
 import AppKit
+import AVFoundation
 import Foundation
 import ServiceManagement
 
@@ -75,7 +76,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         if let btn = statusItem.button {
             let symbol: String
             let tint: NSColor?
-            if controller.receiverOnly {
+            if controller.follow?.usingBuiltIn == true {
+                symbol = "mic.fill"
+                tint = .systemRed
+            } else if controller.receiverOnly {
                 let active = controller.follow?.receiving == true
                 symbol = active ? "mic.fill" : (controller.follow?.connected == true ? "mic" : "mic.slash")
                 tint = active ? .systemRed : nil
@@ -106,7 +110,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
         // 1. 连接与收音状态（简洁纯文本，无 emoji）
         let statusTitle: String
-        if controller.receiverOnly {
+        if controller.follow?.usingBuiltIn == true {
+            statusTitle = text("内置麦克风 · ", "Built-in microphone · ") + language.status(controller.follow?.turns?.phase.rawValue ?? "")
+        } else if controller.receiverOnly {
             statusTitle = controller.follow.map { language.status($0.status) } ?? text("等待主机连接", "Waiting for host")
         } else {
             switch (controller.connectionState, controller.streamPhase) {
@@ -140,6 +146,14 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         let statusEntry = NSMenuItem(title: statusTitle, action: nil, keyEquivalent: "")
         statusEntry.isEnabled = false
         menu.addItem(statusEntry)
+        if let serial = controller.pinnedSerial {
+            let identity = menu.addItem(withTitle: text("本机已确认的录音豆", "Recorder Confirmed on This Mac") + " · SN …" + serial.suffix(6), action: nil, keyEquivalent: "")
+            let submenu = NSMenu()
+            let forget = submenu.addItem(withTitle: text("忘记本机序列号…", "Forget Serial Number on This Mac…"),
+                                         action: #selector(forgetSerial), keyEquivalent: "")
+            forget.target = self
+            identity.submenu = submenu
+        }
 
         if let follow = controller.follow, follow.direct {
             menu.addItem(withTitle: language.status(follow.directStatus), action: nil, keyEquivalent: "")
@@ -221,6 +235,21 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
                                       action: #selector(toggleSmartStandalone), keyEquivalent: "")
             smart.target = self
             smart.state = controller.follow?.config.smartStandalone == true ? .on : .off
+            if let turns = controller.follow?.turns {
+                let mic = roles.addItem(withTitle: text("录音豆停录时使用内置麦克风", "Use Built-in Microphone When Recorder Is Off"),
+                                        action: #selector(toggleBuiltIn), keyEquivalent: "")
+                mic.target = self
+                mic.state = turns.builtInEnabled ? .on : .off
+                if turns.builtInEnabled {
+                    switch AVCaptureDevice.authorizationStatus(for: .audio) {
+                    case .authorized: break
+                    case .notDetermined:
+                        roles.addItem(withTitle: text("首次允许麦克风后，请再按一次 ⌥⌘", "Press ⌥⌘ again after allowing microphone access"), action: nil, keyEquivalent: "")
+                    default:
+                        roles.addItem(withTitle: text("请在隐私与安全性 → 麦克风中允许 BeanMic", "Allow BeanMic in Privacy & Security → Microphone"), action: nil, keyEquivalent: "")
+                    }
+                }
+            }
         }
         if role != .standalone {
             roles.addItem(.separator())
@@ -346,6 +375,18 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         do { try config.save(); return true }
         catch { NSAlert(error: error).runModal(); return false }
     }
+
+    @objc private func forgetSerial() {
+        guard canChangeRole() else { return }
+        let alert = NSAlert()
+        alert.messageText = text("忘记本机确认的序列号？", "Forget the confirmed serial number?")
+        alert.informativeText = text("下次蓝牙连接需要重新核对序列号。保留双机配对和录音。", "Verify the serial number again on the next Bluetooth connection. Mac pairing and recordings are preserved.")
+        alert.addButton(withTitle: text("忘记", "Forget")).keyEquivalent = ""
+        alert.addButton(withTitle: text("取消", "Cancel"))
+        if alert.runModal() == .alertFirstButtonReturn { controller.forgetRecorderIdentity() }
+    }
+
+    @objc private func toggleBuiltIn() { controller.follow?.toggleBuiltIn() }
 
     @objc private func toggleSmartStandalone() {
         guard var config = controller.follow?.config, config.role == .receiver else { return }

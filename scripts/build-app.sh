@@ -39,13 +39,15 @@ cat > "$APP/Contents/Info.plist" << EOF
     <key>CFBundlePackageType</key>
     <string>APPL</string>
     <key>CFBundleShortVersionString</key>
-    <string>1.3.3</string>
+    <string>1.4.0</string>
     <key>CFBundleVersion</key>
-    <string>8</string>
+    <string>9</string>
     <key>LSMinimumSystemVersion</key>
     <string>14.0</string>
     <key>LSUIElement</key>
     <true/>
+    <key>NSMicrophoneUsageDescription</key>
+    <string>录音豆停录时，使用本机内置麦克风进行听写。Use the built-in microphone for dictation when the recorder is off.</string>
     <key>NSLocalNetworkUsageDescription</key>
     <string>在局域网发现配对的 Mac，让录音豆跟随最近操作的电脑进行语音输入。</string>
     <key>NSBonjourServices</key>

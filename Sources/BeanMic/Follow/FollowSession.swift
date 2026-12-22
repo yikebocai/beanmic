@@ -27,6 +27,17 @@ final class FollowSession {
     private let network: FollowLink
     private var router = FollowRouter()
     private var sourceOpen = false
+    private let builtIn = BuiltInMicrophone()
+    var usingBuiltIn: Bool { turns?.usingBuiltIn == true && config.role == .receiver }
+
+    func toggleBuiltIn() {
+        guard let turns, config.role == .receiver else { return }
+        turns.builtInEnabled.toggle()
+        UserDefaults.standard.set(!turns.builtInEnabled, forKey: "disableBuiltInFallback")
+        if !turns.builtInEnabled && usingBuiltIn { turns.interrupt() }
+        reportReceiverMode()
+        onChange?()
+    }
     private var manualReceiverActive = false
     private var localListening = false
     private var routeRevision = 0
@@ -115,6 +126,19 @@ final class FollowSession {
                 self?.presence() ?? Presence(idle: .max, click: .max, focus: false, ready: false, listening: false)
             })
             turns = coordinator
+            if config.role == .receiver {
+                coordinator.builtInEnabled = !UserDefaults.standard.bool(forKey: "disableBuiltInFallback")
+                coordinator.startBuiltIn = { [weak self] accept in
+                    guard let self, !self.sourceOpen, !self.receiving else { return false }
+                    self.audio.clearBuffer()
+                    self.audio.ensureDeviceUnmutedAndFullVolume()
+                    return self.builtIn.start { [weak self] pcm in
+                        guard let self, accept() else { return }
+                        _ = self.audio.feed(pcm, gain: 1)
+                    }
+                }
+                coordinator.stopBuiltIn = { [weak self] in self?.builtIn.stop() }
+            }
             coordinator.deferStart = { [weak self] in self?.handoffPending == true }
             coordinator.route = { [weak self] in self?.assign($0) ?? false }
             coordinator.send = { [weak self] in self?.network.send(.turn($0)) }
@@ -219,6 +243,9 @@ final class FollowSession {
         guard config.role == .receiver, network.supportsHandoff, turns?.compatible == true else { return }
         let mode: ReceiverMode = direct ? .direct : (smart ? .smart : .networkOnly)
         network.send(.turn(.bluetooth(mode)))
+        if network.supportsBuiltIn {
+            network.send(.turn(.builtInAvailable(!direct && turns?.builtInEnabled == true)))
+        }
     }
 
     private func checkHandoff() {
@@ -315,7 +342,7 @@ final class FollowSession {
         router.end()
         if let turns {
             turns.sourceOpen = true
-            turns.request(hardware: true)
+            if !turns.recorderStarted() { turns.request(hardware: true) }
             onChange?()
             return
         }
@@ -329,7 +356,9 @@ final class FollowSession {
         sourceOpen = true
         turns?.sourceOpen = true
         preserveRecording = true
-        router.restoreAudio(unlocked: !sleeping && readIdle() != .max)
+        if turns?.recorderStarted() != true {
+            router.restoreAudio(unlocked: !sleeping && readIdle() != .max)
+        }
         onChange?()
     }
 
@@ -437,6 +466,7 @@ final class FollowSession {
     }
 
     func end() {
+        guard sourceOpen else { return }
         turns?.sourceOpen = false
         turns?.finish()
         sourceOpen = false
@@ -457,16 +487,17 @@ final class FollowSession {
     }
 
     func detachBluetooth() {
+        guard sourceOpen else { return }
         turns?.sourceOpen = false
         turns?.interrupt()
         sourceOpen = false
         localListening = false
-        if target == .local { end() }
+        if target == .local { router.end(); onChange?() }
         else { interruptStream() }
     }
 
     private func interruptLocal() {
-        if let turns, turns.busy && (target == .local || receiving || sleeping) {
+        if let turns, turns.busy && (target == .local || receiving || sleeping || usingBuiltIn) {
             preserveRecording = true
             turns.interrupt()
             router.interrupt()

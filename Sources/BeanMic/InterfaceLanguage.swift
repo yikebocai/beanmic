@@ -98,6 +98,7 @@ extension InterfaceLanguage {
         "搜索失败，请检查本地网络权限": "Discovery failed. Check Local Network access.",
         "正在搜索配对主机…": "Looking for paired host…",
         "加密连接已建立": "Encrypted connection established",
+        "序列号不符，已断开，请重新连接": "Serial mismatch. Disconnected. Choose Reconnect.",
         "未确认录音豆，点「重新连接」重试": "Recorder unconfirmed. Choose Reconnect.",
         "设备授权：0B/8B 已通过": "Device authorization · Approved",
         "设备授权：0B/8B 被拒 (0xFF，密钥不匹配或时钟偏差)": "Authorization rejected · Check key and clock",

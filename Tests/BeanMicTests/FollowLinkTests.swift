@@ -343,6 +343,30 @@ private final class SampleSink: FollowAudioOutput {
         try await Task.sleep(for:.milliseconds(300))
     }
     host.end()
+    var frame: (() -> Bool)?
+    var stopped = 0
+    g.startBuiltIn = { frame = $0; return true }
+    g.stopBuiltIn = { stopped += 1 }
+    focus = .receiver
+    g.request()
+    h.request()
+    for _ in 0..<80 where frame == nil { try await Task.sleep(for:.milliseconds(25)) }
+    try #require(h.usingBuiltIn && guest.usingBuiltIn && !gMic && !hMic)
+    #expect(host.target == .idle && !guest.receiving)
+    try #require(frame?() == true)
+    for _ in 0..<80 where h.phase != .active { try await Task.sleep(for:.milliseconds(25)) }
+    try #require(gMic && h.phase == .active)
+    host.begin()
+    for _ in 0..<80 where !guest.receiving { try await Task.sleep(for:.milliseconds(25)) }
+    #expect(stopped == 1 && frame?() == false && !guest.usingBuiltIn)
+    #expect(host.target == .remote && guest.receiving && gMic && gPosts + hPosts == 21)
+    let old = b.samples
+    _ = host.deliver([0xf8,0xff,0xfe],pcm:pcm)
+    for _ in 0..<40 where b.samples == old { try await Task.sleep(for:.milliseconds(20)) }
+    #expect(b.samples > old)
+    host.end()
+    for _ in 0..<80 where h.busy || g.busy { try await Task.sleep(for:.milliseconds(25)) }
+    #expect(!gMic && !hMic && gPosts + hPosts == 22)
 }
 
 @Test(.enabled(if: ProcessInfo.processInfo.environment["BEANMIC_TEST_BONJOUR"] == "1"))
@@ -364,7 +388,8 @@ private final class SampleSink: FollowAudioOutput {
     let format = try #require(AVAudioFormat(standardFormatWithSampleRate: 48000, channels: 1))
     let pcm = try #require(AVAudioPCMBuffer(pcmFormat: format, frameCapacity: 960))
     pcm.frameLength = 960
-    g.request() // An idle recorder still requires the physical button.
+    g.builtInEnabled = false // Users can keep the recorder-only workflow.
+    g.request()
     g.tick()
     #expect(!g.busy && !g.sourceOpen && posts == 0)
     receiver.restoreAudio()

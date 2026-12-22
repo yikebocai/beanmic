@@ -126,6 +126,17 @@ final class BeanController {
     private var streamRefusedCode: UInt8?
     private(set) var streamStalled: Bool = false { didSet { onChange?() } }
 
+    private var rejectedID: UUID?
+    var pinnedSerial: String? { UserDefaults.standard.string(forKey: RecorderIdentity.preference) }
+
+    func forgetRecorderIdentity() {
+        guard !busy else { return }
+        UserDefaults.standard.removeObject(forKey: RecorderIdentity.preference)
+        rejectedID = nil
+        reconnectNow()
+        onChange?()
+    }
+
     private let lastDeviceURL = Log.dir.appendingPathComponent("last-device.txt")
 
     init(config: FollowConfig = .load()) {
@@ -377,15 +388,16 @@ final class BeanController {
         let direct = follow?.direct == true
         let known = (try? String(contentsOf: lastDeviceURL, encoding: .utf8))
             .flatMap { UUID(uuidString: $0.trimmingCharacters(in: .whitespacesAndNewlines)) }
+        let hint = known == rejectedID ? nil : known
         let connected = link.retrieveConnected()
-        if let p = connected.first(where: { !direct || $0.identifier == known }) {
+        if let p = connected.first(where: { $0.identifier == hint }) {
             Log.write("发现系统已连接的录音豆")
             target = p
         }
 
-        if target == nil, let uuid = known, let p = link.retrieve(uuid) {
+        if target == nil, let uuid = hint, let p = link.retrieve(uuid) {
             connectionState = .connecting
-            Log.write("尝试直连上次设备：\(uuid.uuidString)")
+            Log.write("尝试直连上次设备")
             do {
                 try await link.connect(p, timeout: 6, scanAssist: true)
                 target = p
@@ -403,32 +415,26 @@ final class BeanController {
             try Task.checkCancellation()
             Log.write("扫描到 \(found.count) 个候选设备：" + found.map { "\($0.name) rssi=\($0.rssi) match=\($0.serviceMatch)" }.joined(separator: ", "))
             let matches = found.filter { $0.serviceMatch }
-            let chosen: Discovered?
-            if direct {
-                guard follow?.connected == false, MacActivity.unlocked else {
-                    throw LinkError.missing("等待独立连接")
-                }
-                let ids = matches.map { $0.peripheral.identifier }
-                let selected = DirectRecorder.select(known: known, candidates: ids) {
-                    FollowSetup.confirmRecorder(matches.map {
-                        ($0.peripheral.identifier, $0.name, $0.rssi)
-                    }, replacing: known != nil)
-                }
-                // The modal dialog runs a nested event loop. A host may have
-                // returned, or this connection attempt may have been retired.
-                try Task.checkCancellation()
-                guard follow?.connected == false, MacActivity.unlocked, self.link === link else {
-                    throw LinkError.missing("等待独立连接")
-                }
-                if selected == nil && !matches.isEmpty {
-                    connectionState = .failed("未确认录音豆，点「重新连接」重试")
-                    throw CancellationError()
-                }
-                chosen = matches.first { $0.peripheral.identifier == selected }
-            } else {
-                chosen = matches.first ?? found.first
+            guard (!direct || follow?.connected == false), MacActivity.unlocked else {
+                throw LinkError.missing("等待独立连接")
             }
-            guard let chosen else {
+            let ids = matches.map { $0.peripheral.identifier }
+            let selected = DirectRecorder.select(known: hint, candidates: ids) {
+                FollowSetup.confirmRecorder(matches.map {
+                    ($0.peripheral.identifier, $0.name, $0.rssi)
+                }, replacing: known != nil)
+            }
+            // The modal dialog runs a nested event loop. A host may have
+            // returned, or this connection attempt may have been retired.
+            try Task.checkCancellation()
+            guard (!direct || follow?.connected == false), MacActivity.unlocked, self.link === link else {
+                throw LinkError.missing("等待独立连接")
+            }
+            if selected == nil && !matches.isEmpty {
+                connectionState = .failed("未确认录音豆，点「重新连接」重试")
+                throw CancellationError()
+            }
+            guard let chosen = matches.first(where: { $0.peripheral.identifier == selected }) else {
                 throw LinkError.missing("未发现录音豆（请确认录音豆不在充电盒里或按一下机身按键唤醒）")
             }
             if !chosen.name.isEmpty { deviceName = chosen.name }
@@ -448,10 +454,29 @@ final class BeanController {
         if let name = peripheral.name, !name.isEmpty { deviceName = name }
 
         let s = D3200Session(link: link)
+        // Query only public device status until the identity has been verified.
+        let candidate = try? await s.deviceInfo()
+        try Task.checkCancellation()
+        let serial = candidate?.serial ?? ""
+        let pinned = pinnedSerial
+        let accepted = RecorderIdentity.matches(serial, pinned: pinned) {
+            MacActivity.unlocked && FollowSetup.confirmSerial(serial)
+        }
+        try Task.checkCancellation()
+        guard self.link === link, link.sync({ link.isConnected }) else { throw CancellationError() }
+        guard accepted, (!direct || follow?.connected == false) else {
+            link.dropConnection()
+            rejectedID = peripheral.identifier
+            connectionState = .failed(pinned == nil || serial.isEmpty
+                ? "未确认录音豆，点「重新连接」重试" : "序列号不符，已断开，请重新连接")
+            throw CancellationError()
+        }
         Log.write("开始 ECDH 握手…")
         try await s.handshake()
         try Task.checkCancellation()
         Log.write("ECDH 握手成功")
+        if pinned == nil { UserDefaults.standard.set(serial, forKey: RecorderIdentity.preference) }
+        rejectedID = nil
         try? peripheral.identifier.uuidString.write(to: lastDeviceURL, atomically: true, encoding: .utf8)
         recordAuthStatus(from: s)
 

@@ -4,15 +4,24 @@
 
 [中文说明](README.zh-CN.md)
 
+## 1.4.0 · Automatic microphone switching on MacBook
+
+Use 1.4.0 on both Macs with coordinated dictation enabled. Keep **BlackHole 2ch** selected in WeType. On the receiver, **Auto Follow → Use Built-in Microphone When Recorder Is Off** is on by default. Away from the host, enable Smart Standalone and allow about six seconds for direct mode.
+
+- With the recorder stopped or disconnected, open the MacBook lid, click a text field and press **Left Option + Left Command**. The first time, allow BeanMic microphone access, refocus the field and press the shortcut again. Press **Space** to commit and release the built-in microphone.
+- Start recording to switch back to the recorder, even during a sentence. Space ends the sentence. Stop the recorder with its button to use the built-in microphone on the next shortcut.
+- Only a selected receiver can use its built-in microphone. BeanMic feeds that audio to local BlackHole only, leaves the system default unchanged and never forwards that audio to the host. The host still needs the recorder.
+- The picker shows the last six characters of a local Bluetooth ID and the signal strength in dBm. Check the serial number (SN) on each Mac before accepting. Other serial numbers are rejected. To replace the recorder, forget the confirmed serial from its menu item.
+
 ## 1.3.3 · English and Simplified Chinese
 
 Open the BeanMic menu and choose **Language / 语言 → English** or **简体中文**. This setting is local to each Mac and takes effect immediately. Existing installations retain Chinese until you switch. New installations use the first supported language in macOS preferences.
 
-WeType handles speech recognition. You can dictate in English or mix Chinese and English without changing the BeanMic interface. Space finishes a sentence while the recorder keeps streaming. Pressing the physical button to stop recording also stops the audio feed to BlackHole. To dictate without the recorder, select another working microphone in WeType and use its own shortcut. The coordinated Left Option + Left Command shortcut requires an active recorder.
+WeType handles speech recognition. You can dictate in English or mix Chinese and English without changing the BeanMic interface.
 
 ## 1.3.2 · Universal Control and Smart Standalone
 
-Use 1.3.2 on the host and 1.3.1 or later on the receiver. After losing both its physical LAN and the paired Smart Standalone receiver, an idle host can release Bluetooth even if a VPN tunnel stays up. WeType still needs internet access on the Mac handling dictation. Wait for the MacBook to connect directly. Press the recorder button to start recording, use Space to finish a sentence, and press Left Option + Left Command for the next sentence. Skip the button if the recorder is already recording.
+Bluetooth handoff requires at least 1.3.2 on the host and 1.3.1 on the receiver. After losing both its physical LAN and the paired Smart Standalone receiver, an idle host can release Bluetooth even if a VPN tunnel stays up. WeType still needs internet access on the Mac handling dictation. Wait for the MacBook to connect directly. Press the recorder button to start recording, use Space to finish a sentence, and press Left Option + Left Command for the next sentence. Skip the button if the recorder is already recording.
 
 For coordinated dictation on macOS 14.2+, migrate both Macs using the [setup and validation guide](docs/unified-hotkey.zh-CN.md). Set WeType and BeanMic to Left Control + Left Shift + 9 on the host and Left Control + Left Shift + 8 on the receiver. Use Left Option + Left Command for everyday dictation. The previous WeType binding below is for compatibility mode only.
 

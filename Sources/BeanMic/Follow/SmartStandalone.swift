@@ -101,3 +101,15 @@ struct HostHandoff {
         return false
     }
 }
+
+/// A local Bluetooth identifier is only a lookup hint. Trust the serial returned
+/// by the recorder before performing a handshake or attaching to a recording.
+enum RecorderIdentity {
+    static let preference = "confirmedRecorderSerial"
+    static func matches(_ serial: String, pinned: String?, confirm: () -> Bool) -> Bool {
+        guard serial.utf8.count == 16, serial.allSatisfy({ $0.isASCII && ($0.isLetter || $0.isNumber) })
+        else { return false }
+        if let pinned { return serial == pinned }
+        return confirm()
+    }
+}
