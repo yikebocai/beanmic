@@ -104,7 +104,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
                 default: icon = .disconnected
                 }
             }
-            btn.image = icon.image(language: language)
+            btn.image = icon.image(language: language, warning: warning)
             statusItem.length = warning.minimum == nil ? NSStatusItem.squareLength : NSStatusItem.variableLength
             btn.imagePosition = warning.minimum == nil ? .imageOnly : .imageLeading
             btn.title = warning.minimum.map { " \($0)%" } ?? ""

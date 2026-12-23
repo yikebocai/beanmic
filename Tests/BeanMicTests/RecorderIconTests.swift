@@ -30,3 +30,18 @@ import Testing
         #expect(masks.count == RecorderIcon.allCases.count)
     }
 }
+
+@MainActor
+@Test func batteryBadgePreservesAudioStatusAndIdentifiesTheLowComponent() {
+    let reading = BatteryReading(recorder: 10, chargingCase: 15, recorderCharging: true)
+    for icon in [RecorderIcon.ready, .active, .interrupted] {
+        let image = icon.image(language: .english, warning: reading.low)
+        let description = image.accessibilityDescription ?? ""
+        #expect(image.size == NSSize(width: 28, height: 18))
+        #expect(description.hasPrefix(icon.image(language: .english).accessibilityDescription ?? ""))
+        #expect(description.contains("15%"))
+        #expect(!description.contains("10%"))
+        let charging = BatteryReading(recorder: 10, chargingCase: 20, recorderCharging: true)
+        #expect(icon.image(language: .english, warning: charging.low).size.width == 18)
+    }
+}

@@ -6,7 +6,7 @@
 
 ## 1.5.2 · Recorder icons
 
-The app icon shows the silver recorder. In the menu bar, an outlined waveform means ready, a solid red waveform means audio is active, an orange exclamation mark means audio was interrupted, and a slash means disconnected. The lowest battery level needing attention still appears beside the icon.
+The app icon shows the silver recorder. In the menu bar, an outlined waveform means ready, a solid red waveform means audio is active, an orange exclamation mark means audio was interrupted, and a slash means disconnected. When the recorder or case is below 20% and isn’t charging, a small battery appears at the lower right alongside the lowest level needing attention. Hover over the icon to see which component needs charging.
 
 ## 1.5.1 · Low battery alerts
 

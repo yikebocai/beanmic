@@ -13,7 +13,7 @@ enum RecorderIcon: CaseIterable {
         }
     }
 
-    func image(language: InterfaceLanguage) -> NSImage {
+    func image(language: InterfaceLanguage, warning: BatteryWarning = BatteryWarning()) -> NSImage {
         let label: String
         switch self {
         case .ready: label = language.text("就绪", "Ready")
@@ -21,22 +21,43 @@ enum RecorderIcon: CaseIterable {
         case .interrupted: label = language.text("音频中断", "Audio interrupted")
         case .disconnected: label = language.text("未连接", "Disconnected")
         }
-        let image = NSImage(size: NSSize(width: 18, height: 18), flipped: false) { _ in
+        let low = warning.minimum != nil
+        let size = NSSize(width: low ? 28 : 18, height: 18)
+        let image = NSImage(size: size, flipped: false) { _ in
             guard let ctx = NSGraphicsContext.current?.cgContext else { return false }
+            ctx.beginTransparencyLayer(auxiliaryInfo: nil)
             self.draw(in: ctx)
+            if low { Self.drawLowBattery(in: ctx) }
+            ctx.endTransparencyLayer()
             return true
         }
         image.isTemplate = true
-        image.accessibilityDescription = "BeanMic · " + label
+        image.accessibilityDescription = "BeanMic · " + label + (low ? " · " + warning.message(language) : "")
         return image
+    }
+
+    /// Overlap only the rim so a power warning never obscures the waveform or !.
+    private static func drawLowBattery(in ctx: CGContext) {
+        ctx.saveGState()
+        defer { ctx.restoreGState() }
+        let body = CGRect(x: 15, y: 1.25, width: 10.5, height: 6.5)
+        ctx.setBlendMode(.clear)
+        ctx.addPath(CGPath(roundedRect: body.insetBy(dx: -1.8, dy: -1.8),
+                           cornerWidth: 3, cornerHeight: 3, transform: nil))
+        ctx.fillPath()
+        ctx.setBlendMode(.normal)
+        ctx.setStrokeColor(gray: 0, alpha: 1)
+        ctx.setFillColor(gray: 0, alpha: 1)
+        ctx.setLineWidth(1.35)
+        ctx.addPath(CGPath(roundedRect: body, cornerWidth: 1.5, cornerHeight: 1.5, transform: nil))
+        ctx.strokePath()
+        ctx.fill(CGRect(x: 16.5, y: 2.75, width: 2, height: 3.5))
+        ctx.fill(CGRect(x: 26.7, y: 3.25, width: 1.25, height: 2.5))
     }
 
     private func draw(in ctx: CGContext) {
         ctx.saveGState()
         defer { ctx.restoreGState() }
-        // Isolate the cutouts from whatever is behind the status item.
-        ctx.beginTransparencyLayer(auxiliaryInfo: nil)
-        defer { ctx.endTransparencyLayer() }
         ctx.setStrokeColor(gray: 0, alpha: 1)
         ctx.setFillColor(gray: 0, alpha: 1)
         ctx.setLineCap(.round)
