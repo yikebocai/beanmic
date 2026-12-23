@@ -5,14 +5,6 @@ import AppKit
 enum RecorderIcon: CaseIterable {
     case ready, active, interrupted, disconnected
 
-    var tint: NSColor? {
-        switch self {
-        case .ready, .disconnected: return nil
-        case .active: return .systemRed
-        case .interrupted: return .systemOrange
-        }
-    }
-
     func image(language: InterfaceLanguage, warning: BatteryWarning = BatteryWarning()) -> NSImage {
         let label: String
         switch self {

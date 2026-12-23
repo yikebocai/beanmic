@@ -37,6 +37,7 @@ import Testing
     for icon in [RecorderIcon.ready, .active, .interrupted] {
         let image = icon.image(language: .english, warning: reading.low)
         let description = image.accessibilityDescription ?? ""
+        #expect(image.isTemplate)
         #expect(image.size == NSSize(width: 28, height: 18))
         #expect(description.hasPrefix(icon.image(language: .english).accessibilityDescription ?? ""))
         #expect(description.contains("15%"))

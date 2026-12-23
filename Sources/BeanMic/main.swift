@@ -108,7 +108,6 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             statusItem.length = warning.minimum == nil ? NSStatusItem.squareLength : NSStatusItem.variableLength
             btn.imagePosition = .imageOnly
             btn.toolTip = warning.minimum == nil ? nil : warning.message(language)
-            btn.contentTintColor = icon.tint ?? (warning.minimum == nil ? nil : .systemOrange)
         }
 
         let menu = NSMenu()
