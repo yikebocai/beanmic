@@ -60,13 +60,13 @@ enum RecorderIcon: CaseIterable {
             ctx.strokePath()
         }
 
-        let face = CGRect(x: 1.25, y: 1.5, width: 15, height: 15)
+        let face = CGRect(x: 1, y: 1.25, width: 14, height: 14)
         let filled = self == .active || self == .interrupted
         ctx.setLineWidth(1.5)
         ctx.strokeEllipse(in: face)
         if filled { ctx.fillEllipse(in: face) }
-        // The recorder's raised side button.
-        line(CGPoint(x: 16.8, y: 10.6), CGPoint(x: 16.1, y: 12.4), width: 1.8)
+        // Leave a narrow gap so the raised key stays distinct at menu bar size.
+        line(CGPoint(x: 14.75, y: 15.5), CGPoint(x: 16.75, y: 12.75), width: 2.25)
 
         if self == .disconnected {
             let start = CGPoint(x: 1.7, y: 16.3), end = CGPoint(x: 16.3, y: 1.7)
@@ -84,7 +84,7 @@ enum RecorderIcon: CaseIterable {
         } else {
             ctx.rotate(by: -.pi / 14)
             for (i, height) in [1.6, 4.8, 8.0, 4.8, 1.6].enumerated() {
-                let x = CGFloat(i - 2) * 2.45
+                let x = CGFloat(i - 2) * 2.35
                 line(CGPoint(x: x, y: -height / 2), CGPoint(x: x, y: height / 2), width: 1.5)
             }
         }
