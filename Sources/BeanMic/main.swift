@@ -88,39 +88,28 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     private func refreshUI() {
         let warning = controller.connectionState == .ready ? controller.power.low : BatteryWarning()
         if let btn = statusItem.button {
-            let symbol: String
-            let tint: NSColor?
+            let icon: RecorderIcon
             if controller.follow?.usingBuiltIn == true {
-                symbol = "mic.fill"
-                tint = .systemRed
+                icon = .active
             } else if controller.receiverOnly {
-                let active = controller.follow?.receiving == true
-                symbol = active ? "mic.fill" : (controller.follow?.connected == true ? "mic" : "mic.slash")
-                tint = active ? .systemRed : nil
+                if controller.follow?.receiving == true {
+                    icon = .active
+                } else {
+                    icon = controller.follow?.connected == true ? .ready : .disconnected
+                }
             } else {
                 switch (controller.connectionState, controller.streamPhase) {
-                case (_, .streaming) where controller.streamStalled:
-                    symbol = "mic.fill"
-                    tint = .systemOrange
-                case (_, .streaming):
-                    symbol = "mic.fill"
-                    tint = .systemRed
-                case (.ready, _):
-                    symbol = "mic"
-                    tint = nil
-                default:
-                    symbol = "mic.slash"
-                    tint = nil
+                case (_, .streaming): icon = controller.streamStalled ? .interrupted : .active
+                case (.ready, _): icon = .ready
+                default: icon = .disconnected
                 }
             }
-            let img = NSImage(systemSymbolName: symbol, accessibilityDescription: "BeanMic")
-            img?.isTemplate = (tint == nil)
-            btn.image = img
+            btn.image = icon.image(language: language)
             statusItem.length = warning.minimum == nil ? NSStatusItem.squareLength : NSStatusItem.variableLength
             btn.imagePosition = warning.minimum == nil ? .imageOnly : .imageLeading
             btn.title = warning.minimum.map { " \($0)%" } ?? ""
             btn.toolTip = warning.minimum == nil ? nil : warning.message(language)
-            btn.contentTintColor = tint ?? (warning.minimum == nil ? nil : .systemOrange)
+            btn.contentTintColor = icon.tint ?? (warning.minimum == nil ? nil : .systemOrange)
         }
 
         let menu = NSMenu()

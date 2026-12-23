@@ -16,8 +16,9 @@ if [[ "${BEANMIC_SKIP_RESTART:-0}" != "1" ]]; then
   sleep 0.3
 fi
 
-mkdir -p "$APP/Contents/MacOS"
+mkdir -p "$APP/Contents/MacOS" "$APP/Contents/Resources"
 cp "$ROOT/.build/release/BeanMic" "$APP/Contents/MacOS/BeanMic"
+cp "$ROOT/Resources/BeanMic.icns" "$APP/Contents/Resources/BeanMic.icns"
 
 cat > "$APP/Contents/Info.plist" << EOF
 <?xml version="1.0" encoding="UTF-8"?>
@@ -30,6 +31,8 @@ cat > "$APP/Contents/Info.plist" << EOF
     <string>BeanMic</string>
     <key>CFBundleExecutable</key>
     <string>BeanMic</string>
+    <key>CFBundleIconFile</key>
+    <string>BeanMic.icns</string>
     <key>CFBundleIdentifier</key>
     <string>${BUNDLE_ID}</string>
     <key>CFBundleInfoDictionaryVersion</key>
@@ -39,9 +42,9 @@ cat > "$APP/Contents/Info.plist" << EOF
     <key>CFBundlePackageType</key>
     <string>APPL</string>
     <key>CFBundleShortVersionString</key>
-    <string>1.5.1</string>
+    <string>1.5.2</string>
     <key>CFBundleVersion</key>
-    <string>14</string>
+    <string>15</string>
     <key>LSMinimumSystemVersion</key>
     <string>14.0</string>
     <key>LSUIElement</key>

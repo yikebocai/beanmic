@@ -4,6 +4,10 @@
 
 [中文说明](README.zh-CN.md)
 
+## 1.5.2 · Recorder icons
+
+The app icon shows the silver recorder. In the menu bar, an outlined waveform means ready, a solid red waveform means audio is active, an orange exclamation mark means audio was interrupted, and a slash means disconnected. The lowest battery level needing attention still appears beside the icon.
+
 ## 1.5.1 · Low battery alerts
 
 The Mac connected over Bluetooth checks the recorder and its charging case separately. Each new reading below **20%** triggers a notification for the parts that are not charging. At exactly 20% there is no alert. When both need charging, one notification lists both levels. BeanMic checks at connection, on device updates and every five minutes while connected. An unplugged part that is still low also triggers a reminder.
