@@ -4,6 +4,12 @@
 
 [中文说明](README.zh-CN.md)
 
+## 1.5.1 · Low battery alerts
+
+The Mac connected over Bluetooth checks the recorder and its charging case separately. Each new reading below **20%** triggers a notification for the parts that are not charging. At exactly 20% there is no alert. When both need charging, one notification lists both levels. BeanMic checks at connection, on device updates and every five minutes while connected. An unplugged part that is still low also triggers a reminder.
+
+Allow notifications for BeanMic in System Settings and use **Test Low Battery Alert** in the menu to check delivery. The menu bar displays the lowest level needing attention even if notifications are muted.
+
 ## 1.5.0 · Follow the current input source
 
 Switch to WeType or [Doubao IME for Mac](https://ime.doubao.com/pc) in the target text field. Tap **Left Option + Left Command** and finish with **Space**. The recorder button follows the same selection. BeanMic chooses the Mac first, then reads its keyboard input source locally. ABC and other unsupported sources skip activation. Switching input sources mid-sentence keeps the original IME responsible for finishing it.

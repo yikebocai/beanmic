@@ -11,6 +11,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     private var statusItem: NSStatusItem!
     private var controller = BeanController()
     private var permTimer: Timer?
+    private let batteryReminders = BatteryReminders()
     private var language = InterfaceLanguage.selected()
     private var text: (String, String) -> String { language.text }
 
@@ -42,6 +43,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         DistributedNotificationCenter.default().addObserver(self, selector: #selector(inputSourceChanged),
             name: Notification.Name(kTISNotifySelectedKeyboardInputSourceChanged as String), object: nil)
         startController()
+        batteryReminders.prepare()
     }
 
     @objc private func inputSourceChanged() { refreshUI() }
@@ -53,6 +55,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
     private func startController() {
         controller.onChange = { [weak self] in self?.refreshUI() }
+        controller.onLowBattery = batteryReminders.notify
 
         refreshUI()
         controller.start()
@@ -83,6 +86,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     }
 
     private func refreshUI() {
+        let warning = controller.connectionState == .ready ? controller.power.low : BatteryWarning()
         if let btn = statusItem.button {
             let symbol: String
             let tint: NSColor?
@@ -112,8 +116,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             let img = NSImage(systemSymbolName: symbol, accessibilityDescription: "BeanMic")
             img?.isTemplate = (tint == nil)
             btn.image = img
-            btn.title = ""
-            btn.contentTintColor = tint
+            statusItem.length = warning.minimum == nil ? NSStatusItem.squareLength : NSStatusItem.variableLength
+            btn.imagePosition = warning.minimum == nil ? .imageOnly : .imageLeading
+            btn.title = warning.minimum.map { " \($0)%" } ?? ""
+            btn.toolTip = warning.minimum == nil ? nil : warning.message(language)
+            btn.contentTintColor = tint ?? (warning.minimum == nil ? nil : .systemOrange)
         }
 
         let menu = NSMenu()
@@ -180,22 +187,26 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         }
 
         // 2. 电量与预计续航（合并为一行）
-        if controller.connectionState == .ready, let bat = controller.battery {
+        if controller.connectionState == .ready {
+            let power = controller.power
             var parts: [String] = []
-            if controller.isCharging {
-                parts.append(text("电量 \(bat)%（充电中）", "Battery \(bat)% (charging)"))
-            } else if let hrs = controller.estimatedRemainingHours {
-                parts.append(String(format: text("电量 %d%%（约 %.1f 小时）", "Battery %d%% (about %.1f hr)"), bat, hrs))
-            } else {
-                parts.append(text("电量 \(bat)%", "Battery \(bat)%"))
+            if let bat = power.recorder {
+                if power.recorderCharging {
+                    parts.append(text("录音豆 \(bat)%（充电中）", "Recorder \(bat)% (charging)"))
+                } else if let hrs = controller.estimatedRemainingHours {
+                    parts.append(String(format: text("录音豆 %d%%（约 %.1f 小时）", "Recorder %d%% (about %.1f hr)"), bat, hrs))
+                }
             }
-            if let boxBat = controller.caseBattery {
+            if let boxBat = power.chargingCase {
                 parts.append(text("充电盒 \(boxBat)%", "Case \(boxBat)%") +
-                    (controller.caseCharging ? text(" 充电中", " (charging)") : ""))
+                    (power.caseCharging ? text(" 充电中", " (charging)") : ""))
             }
-            let batEntry = NSMenuItem(title: parts.joined(separator: " · "), action: nil, keyEquivalent: "")
-            batEntry.isEnabled = false
-            menu.addItem(batEntry)
+            if !parts.isEmpty {
+                menu.addItem(withTitle: parts.joined(separator: " · "), action: nil, keyEquivalent: "")
+            }
+            for line in warning.message(language).split(separator: "\n") {
+                menu.addItem(withTitle: "⚠︎ " + line, action: nil, keyEquivalent: "")
+            }
         }
 
         if let authLine = controller.authStatusSummary, controller.connectionState == .ready {
@@ -380,6 +391,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             menu.addItem(testItem)
         }
 
+        let testBattery = menu.addItem(withTitle: text("测试低电量提醒", "Test Low Battery Alert"),
+                                       action: #selector(testBatteryReminder), keyEquivalent: "")
+        testBattery.target = self
+
         let reconnectItem = NSMenuItem(title: text("重新连接", "Reconnect"), action: #selector(reconnect), keyEquivalent: "r")
         reconnectItem.target = self
         if !controller.receiverOnly && controller.follow?.hostReleased != true { menu.addItem(reconnectItem) }
@@ -539,6 +554,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             NSWorkspace.shared.open(url)
         }
     }
+
+    @objc private func testBatteryReminder() { batteryReminders.test(language: language) }
 
     @objc private func openLog() {
         NSWorkspace.shared.open(Log.fileURL)

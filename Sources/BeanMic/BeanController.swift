@@ -51,10 +51,8 @@ final class BeanController {
     private(set) var connectionState: ConnectionState = .idle { didSet { onChange?() } }
     private(set) var streamPhase: StreamPhase = .idle { didSet { onChange?() } }
     private(set) var deviceName: String = "soundcore Work"
-    private(set) var battery: Int? { didSet { onChange?() } }
-    private(set) var isCharging: Bool = false { didSet { onChange?() } }
-    private(set) var caseBattery: Int? { didSet { onChange?() } }
-    private(set) var caseCharging: Bool = false { didSet { onChange?() } }
+    private(set) var power = BatteryReading()
+    var onLowBattery: ((BatteryWarning, @escaping () -> BatteryReading?) -> Void)?
     private(set) var freeKB: UInt32 = 0 { didSet { onChange?() } }
     private(set) var totalKB: UInt32 = 0 { didSet { onChange?() } }
     private(set) var firmware: String? { didSet { onChange?() } }
@@ -65,7 +63,7 @@ final class BeanController {
 
     /// 按官方单次连续录音约 8 小时续航估算剩余可用时长
     var estimatedRemainingHours: Double? {
-        guard let bat = battery else { return nil }
+        guard let bat = power.recorder else { return nil }
         return Double(bat) / 100.0 * 8.0
     }
 
@@ -266,8 +264,7 @@ final class BeanController {
         sessionStartedAt = nil
         streamRefusedNote = nil
         authStatusSummary = nil
-        battery = nil
-        caseBattery = nil
+        power = BatteryReading()
         streamPhase = .idle
         connectionState = .idle
         Log.write("已释放本机蓝牙连接")
@@ -543,7 +540,6 @@ final class BeanController {
         let info = try? await s.deviceInfo()
         try Task.checkCancellation()
         if let info {
-            applyDeviceInfo(info)
             Log.write("设备信息：firmware=\(info.firmware) battery=\(info.micBattery.map(String.init) ?? "?")% case=\(info.caseBattery.map(String.init) ?? "?")% recording=\(info.recording.map(String.init) ?? "?")")
         }
 
@@ -565,7 +561,9 @@ final class BeanController {
         }
 
         session = s
+        power = BatteryReading()
         connectionState = .ready
+        if let info { applyDeviceInfo(info) }
         lastStatusNote = ""
         startBatteryPolling()
 
@@ -586,11 +584,21 @@ final class BeanController {
         }
     }
 
+    private func updatePower(recorder: Int? = nil, chargingCase: Int? = nil,
+                             recorderCharging: Bool? = nil, caseCharging: Bool? = nil) {
+        let warning = power.update(recorder: recorder, chargingCase: chargingCase,
+                                   recorderCharging: recorderCharging, caseCharging: caseCharging)
+        onChange?()
+        guard warning.minimum != nil, let session else { return }
+        onLowBattery?(warning) { [weak self, weak session] in
+            guard let self, let session, self.session === session, self.connectionState == .ready else { return nil }
+            return self.power
+        }
+    }
+
     private func applyDeviceInfo(_ info: DeviceInfo) {
-        if let b = info.micBattery { battery = b }
-        isCharging = info.micCharging
-        if let cb = info.caseBattery { caseBattery = cb }
-        caseCharging = info.caseCharging
+        updatePower(recorder: info.micBattery, chargingCase: info.caseBattery,
+                    recorderCharging: info.micCharging, caseCharging: info.caseCharging)
         freeKB = info.freeKB
         totalKB = info.totalKB
         if !info.firmware.isEmpty { firmware = info.firmware }
@@ -652,11 +660,9 @@ final class BeanController {
         guard !stopped else { return }
         switch event {
         case let .battery(rec, box):
-            if let rec { battery = rec }
-            if let box { caseBattery = box }
+            updatePower(recorder: rec, chargingCase: box)
         case let .charging(rec, box):
-            isCharging = rec
-            caseCharging = box
+            updatePower(recorderCharging: rec, caseCharging: box)
         case let .recordingStarted(fileId):
             Log.write("收到设备事件：recordingStarted fileId=\(fileId)，当前阶段=\(streamPhase)")
             notifiedFileIds.insert(fileId)
@@ -937,7 +943,7 @@ final class BeanController {
         let info = try? await s.deviceInfo()
         guard !Task.isCancelled, self.session === s else { return }
         if let info {
-            battery = info.micBattery
+            applyDeviceInfo(info)
             if info.recording == true {
                 // 设备仍在录音，只是停止推流或自动切了新文件：立刻重新发 1A/07 拉流
                 let newest = (try? await s.listFiles().first?.id) ?? fileId
