@@ -106,8 +106,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             }
             btn.image = icon.image(language: language, warning: warning)
             statusItem.length = warning.minimum == nil ? NSStatusItem.squareLength : NSStatusItem.variableLength
-            btn.imagePosition = warning.minimum == nil ? .imageOnly : .imageLeading
-            btn.title = warning.minimum.map { " \($0)%" } ?? ""
+            btn.imagePosition = .imageOnly
             btn.toolTip = warning.minimum == nil ? nil : warning.message(language)
             btn.contentTintColor = icon.tint ?? (warning.minimum == nil ? nil : .systemOrange)
         }
